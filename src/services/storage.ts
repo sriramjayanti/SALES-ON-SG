@@ -440,6 +440,7 @@ export const StorageService = {
       expiryDate: productData.expiryDate?.trim() || undefined,
       lowStockThreshold: Number(productData.lowStockThreshold) > 0 ? Number(productData.lowStockThreshold) : 15,
       netAmount: productData.netAmount !== undefined ? Number(productData.netAmount) : undefined,
+      staffMargin: productData.staffMargin !== undefined ? Number(productData.staffMargin) : undefined,
       id: `prod_${Date.now()}`,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
@@ -465,6 +466,7 @@ export const StorageService = {
         expiryDate: updates.expiryDate !== undefined ? (updates.expiryDate.trim() || undefined) : old.expiryDate,
         lowStockThreshold: updates.lowStockThreshold !== undefined ? Number(updates.lowStockThreshold) : (old.lowStockThreshold || 15),
         netAmount: updates.netAmount !== undefined ? Number(updates.netAmount) : old.netAmount,
+        staffMargin: updates.staffMargin !== undefined ? Number(updates.staffMargin) : old.staffMargin,
         updatedAt: new Date().toISOString()
       };
       this.saveDb(db);
@@ -1020,6 +1022,7 @@ export const StorageService = {
         qty,
         unitPrice: liveProduct.sellPrice,
         netAmount: liveProduct.netAmount,
+        staffMargin: liveProduct.staffMargin,
         discountPercent: 0,
         discountAmount: 0,
         taxRate: liveProduct.taxRate,
@@ -1096,14 +1099,14 @@ export const StorageService = {
 
     db.orders.unshift(newOrder);
 
-    // Deduct stock for each ordered product
+    // Deduct stock for each ordered product (local + atomic Firestore transaction across all logins)
     orderData.items.forEach(({ product, qty }) => {
       const prodIndex = db.products.findIndex(p => p.id === product.id);
       if (prodIndex !== -1) {
         const currentStock = db.products[prodIndex].stock ?? 0;
         db.products[prodIndex].stock = Math.max(0, currentStock - qty);
         db.products[prodIndex].updatedAt = new Date().toISOString();
-        FirestoreSync.saveDocument('products', db.products[prodIndex].id, db.products[prodIndex]);
+        FirestoreSync.adjustProductStock(db.products[prodIndex].id, -qty);
       }
     });
 
@@ -1369,7 +1372,7 @@ export const StorageService = {
     );
   },
 
-  // PROFIT SHARE CALCULATION (50/50 split on collected amount only, strictly per-staff)
+  // STAFF MARGIN CALCULATION (Per-product margin × qty, earned after payment collected, strictly per-staff)
   calculateOrderProfitShare(order: Order, products: Product[], overrideCollectedAmount?: number) {
     if (!order || order.status !== 'completed' || order.isDeleted) {
       return {
@@ -1394,26 +1397,23 @@ export const StorageService = {
     }
 
     const collectionRatio = Math.min(1, Math.max(0, collectedAmount / order.grandTotal));
-    const totalOrderProfit = (order.items || []).reduce((sum, item) => {
+    const totalOrderMargin = (order.items || []).reduce((sum, item) => {
       const liveProd = products.find((p) => p.id === item.productId);
-      const rawNet = item.netAmount !== undefined && item.netAmount !== null ? item.netAmount : liveProd?.netAmount;
-      if (rawNet === undefined || rawNet === null || rawNet === ('' as any)) return sum;
-      const unitNet = Number(rawNet);
-      if (isNaN(unitNet)) return sum;
-      const itemProfit = Math.max(0, item.lineTotal - unitNet * item.qty);
-      return sum + itemProfit;
+      const rawMargin = item.staffMargin !== undefined && item.staffMargin !== null ? item.staffMargin : liveProd?.staffMargin;
+      if (rawMargin === undefined || rawMargin === null || rawMargin === ('' as any)) return sum;
+      const unitMargin = Number(rawMargin);
+      if (isNaN(unitMargin) || unitMargin <= 0) return sum;
+      return sum + unitMargin * item.qty;
     }, 0);
 
-    const collectedProfit = totalOrderProfit * collectionRatio;
-    const staffShare = Math.round(collectedProfit * 0.5 * 100) / 100;
-    const adminShare = Math.round(collectedProfit * 0.5 * 100) / 100;
+    const earnedMargin = Math.round(totalOrderMargin * collectionRatio * 100) / 100;
 
     return {
-      totalOrderProfit: Math.round(totalOrderProfit * 100) / 100,
+      totalOrderProfit: Math.round(totalOrderMargin * 100) / 100,
       collectedAmount: Math.round(collectedAmount * 100) / 100,
-      collectedProfit: Math.round(collectedProfit * 100) / 100,
-      staffShare,
-      adminShare
+      collectedProfit: earnedMargin,
+      staffShare: earnedMargin,
+      adminShare: 0
     };
   },
 

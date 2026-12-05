@@ -73,6 +73,7 @@ export interface Product {
   expiryDate?: string; // Optional expiry date (YYYY-MM-DD)
   lowStockThreshold?: number; // Optional low stock threshold (defaults to 15)
   netAmount?: number; // Cost / Net purchase price (visible to admin only for P&L analysis)
+  staffMargin?: number; // Per-unit staff margin amount in ₹ (e.g. 0.50, 1, 3)
   sellPrice: number;
   mrp: number;
   taxRate: number;
@@ -148,6 +149,7 @@ export interface OrderItemSnapshot {
   qty: number;
   unitPrice: number;
   netAmount?: number; // Snapshot of Admin net cost price at order time (never exposed to staff UI)
+  staffMargin?: number; // Snapshot of per-unit staff margin at order time
   discountPercent: number;
   discountAmount: number;
   taxRate: number;

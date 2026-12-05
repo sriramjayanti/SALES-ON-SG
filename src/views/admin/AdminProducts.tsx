@@ -100,6 +100,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
   const [sellPrice, setSellPrice] = useState<string>('');
   const [mrp, setMrp] = useState<string>('');
   const [netAmount, setNetAmount] = useState<string>(''); // Net Cost / Purchase Price (Admin Only)
+  const [staffMargin, setStaffMargin] = useState<string>(''); // Per-unit Staff Margin (₹)
   const [taxRate, setTaxRate] = useState(0);
   const [imageUrl, setImageUrl] = useState('');
   const [active, setActive] = useState(true);
@@ -157,6 +158,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
     setSellPrice('');
     setMrp('');
     setNetAmount('');
+    setStaffMargin('');
     setTaxRate(0);
     setImageUrl('');
     setShowUrlInput(false);
@@ -183,6 +185,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
     setSellPrice(p.sellPrice !== undefined ? String(p.sellPrice) : '');
     setMrp(p.mrp !== undefined ? String(p.mrp) : '');
     setNetAmount(p.netAmount !== undefined ? String(p.netAmount) : '');
+    setStaffMargin(p.staffMargin !== undefined ? String(p.staffMargin) : '');
     setTaxRate(p.taxRate);
     setImageUrl(p.imageUrl || '');
     setShowUrlInput(Boolean(p.imageUrl && !p.imageUrl.startsWith('data:')));
@@ -203,6 +206,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
 
     const finalUnit = selectedUnitType === 'custom' ? (customUnit.trim() || 'Unit') : selectedUnitType;
     const parsedNet = netAmount.trim() !== '' && !isNaN(Number(netAmount)) ? Number(netAmount) : undefined;
+    const parsedStaffMargin = staffMargin.trim() !== '' && !isNaN(Number(staffMargin)) && Number(staffMargin) >= 0 ? Number(staffMargin) : undefined;
     const parsedSell = Number(sellPrice);
     const parsedMrp = mrp.trim() !== '' && !isNaN(Number(mrp)) ? Number(mrp) : parsedSell;
 
@@ -218,6 +222,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
         sellPrice: parsedSell,
         mrp: parsedMrp,
         netAmount: parsedNet,
+        staffMargin: parsedStaffMargin,
         taxRate: Number(taxRate),
         imageUrl,
         active
@@ -234,6 +239,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
         sellPrice: parsedSell,
         mrp: parsedMrp,
         netAmount: parsedNet,
+        staffMargin: parsedStaffMargin,
         taxRate: Number(taxRate),
         imageUrl,
         active
@@ -533,7 +539,12 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
                     {/* Net Cost (Admin Only) */}
                     {isAdmin && (
                       <td style={{ fontWeight: 600, color: '#334155', fontSize: '13.5px' }}>
-                        {p.netAmount !== undefined ? `₹${p.netAmount}` : <span style={{ color: 'var(--text-secondary)' }}>—</span>}
+                        <div>{p.netAmount !== undefined ? `₹${p.netAmount}` : <span style={{ color: 'var(--text-secondary)' }}>—</span>}</div>
+                        {p.staffMargin !== undefined && p.staffMargin > 0 && (
+                          <div style={{ fontSize: '10.5px', color: '#047857', fontWeight: 700, marginTop: '2px' }}>
+                            Staff Margin: ₹{p.staffMargin}/unit
+                          </div>
+                        )}
                       </td>
                     )}
 
@@ -872,6 +883,24 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
                   Maximum retail price on pack
                 </div>
               </div>
+
+              {isAdmin && (
+                <div>
+                  <label style={{ fontSize: '12px', fontWeight: 700, color: '#047857' }}>Staff Margin (₹ / unit)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={staffMargin}
+                    onChange={(e) => setStaffMargin(e.target.value)}
+                    placeholder="e.g. 1 or 0.50"
+                    style={{ width: '100%', marginTop: '4px', fontWeight: 700, borderColor: '#A7F3D0', color: '#047857' }}
+                  />
+                  <div style={{ fontSize: '10.5px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    Fixed margin per item sold (same for all staff)
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* LIVE PROFIT & LOSS ANALYSIS CARD (ADMIN ONLY) */}

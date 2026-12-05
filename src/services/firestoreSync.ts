@@ -4,7 +4,8 @@ import {
   doc,
   setDoc,
   getDocs,
-  onSnapshot
+  onSnapshot,
+  runTransaction
 } from './firebase';
 import { AppDatabase, Employee, Product, Shop, Route, Category, Order, Visit, Holiday, AuditLog } from '../types';
 
@@ -21,6 +22,26 @@ export const FirestoreSync = {
       await setDoc(docRef, cleanData, { merge: true });
     } catch (err) {
       console.warn(`[FirestoreSync] Failed to save ${collectionName}/${id}:`, err);
+    }
+  },
+
+  // Atomic stock adjustment so concurrent staff orders & admin updates stay synced across all logins
+  async adjustProductStock(productId: string, delta: number) {
+    try {
+      if (!productId || !delta) return;
+      const docRef = doc(firestore, 'products', productId);
+      await runTransaction(firestore, async (tx) => {
+        const snap = await tx.get(docRef);
+        if (!snap.exists()) return;
+        const currentStock = Number(snap.data().stock ?? 0);
+        const nextStock = Math.max(0, currentStock + delta);
+        tx.update(docRef, {
+          stock: nextStock,
+          updatedAt: new Date().toISOString()
+        });
+      });
+    } catch (err) {
+      console.warn(`[FirestoreSync] Failed atomic stock update for ${productId}:`, err);
     }
   },
 

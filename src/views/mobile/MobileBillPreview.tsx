@@ -98,16 +98,10 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
       return;
     }
 
-    // Compulsory payment check: at least some amount must be paid to confirm order!
-    if (amountPaid <= 0) {
-      alert(
-        '⚠️ Compulsory Payment Required: Please enter the payment amount received from the shopkeeper (Cash, UPI, or both). An initial payment must be recorded before confirming the order (partial payment is accepted).'
-      );
-      return;
-    }
-
     const finalPaymentMethod =
-      cashAmount > 0 && upiAmount > 0
+      amountPaid <= 0
+        ? 'credit'
+        : cashAmount > 0 && upiAmount > 0
         ? 'split'
         : upiAmount > 0
         ? 'upi'
@@ -318,11 +312,11 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Wallet size={18} color="var(--primary)" />
               <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
-                Compulsory Payment Collection *
+                Payment Collection (Optional at Booking)
               </h4>
             </div>
-            <span style={{ fontSize: '11px', fontWeight: 700, color: amountPaid > 0 ? '#047857' : '#DC2626', background: amountPaid > 0 ? '#ECFDF5' : '#FEF2F2', padding: '2px 8px', borderRadius: '4px' }}>
-              {amountPaid > 0 ? (amountPaid >= grandTotal ? '✓ Full Paid' : '✓ Partial Paid') : '⚠️ Payment Required'}
+            <span style={{ fontSize: '11px', fontWeight: 700, color: amountPaid > 0 ? '#047857' : '#B45309', background: amountPaid > 0 ? '#ECFDF5' : '#FFFBEB', padding: '2px 8px', borderRadius: '4px' }}>
+              {amountPaid >= grandTotal && grandTotal > 0 ? '✓ Full Paid' : amountPaid > 0 ? '✓ Partial Paid' : 'Pay at Delivery'}
             </span>
           </div>
 
@@ -384,8 +378,28 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
             )}
           </div>
 
-          {/* Quick Amount Preset Chips (No ₹0 credit button because initial payment is compulsory!) */}
+          {/* Quick Amount Preset Chips (Including Pay at Delivery ₹0) */}
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setCashInput('');
+                setUpiInput('');
+              }}
+              style={{
+                padding: '6px 12px',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid #94A3B8',
+                background: amountPaid === 0 ? '#475569' : '#F8FAFC',
+                color: amountPaid === 0 ? '#FFF' : '#334155',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer'
+              }}
+            >
+              Pay at Delivery (₹0 now)
+            </button>
+
             <button
               type="button"
               onClick={setPresetFull}
@@ -420,27 +434,6 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
               Half Paid (₹{Math.round(grandTotal / 2).toLocaleString()})
             </button>
           </div>
-
-          {/* Compulsory Warning if 0 */}
-          {amountPaid <= 0 && (
-            <div
-              style={{
-                background: '#FEF2F2',
-                border: '1px solid #FCA5A5',
-                borderRadius: 'var(--radius-md)',
-                padding: '8px 12px',
-                marginBottom: '12px',
-                fontSize: '12px',
-                color: '#991B1B',
-                fontWeight: 600,
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px'
-              }}
-            >
-              <span>⚠️ Compulsory Payment: An initial payment (Cash, UPI, or Split) is required to place this order.</span>
-            </div>
-          )}
 
           {/* Dynamic Real-Time Receipt Summary */}
           <div
@@ -569,7 +562,7 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
           </div>
         )}
 
-        {/* Submit Save Order CTA with Compulsory Payment Status */}
+        {/* Submit Save Order CTA */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '16px' }}>
           <button
             className="btn-primary"
@@ -579,14 +572,14 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
               padding: '14px',
               fontSize: '15px',
               justifyContent: 'center',
-              opacity: overstockItem ? 0.5 : (amountPaid <= 0 ? 0.85 : 1),
-              background: amountPaid <= 0 ? '#9CA3AF' : 'var(--primary)',
+              opacity: overstockItem ? 0.5 : 1,
+              background: 'var(--primary)',
               cursor: overstockItem ? 'not-allowed' : 'pointer'
             }}
             onClick={handleSaveOrder}
           >
             {amountPaid <= 0
-              ? `⚠️ Enter Initial Payment to Confirm Bill (₹${grandTotal.toLocaleString()})`
+              ? `Confirm & Place Order (Pay at Delivery: ₹${grandTotal.toLocaleString()})`
               : `Confirm & Place Order (Paid: ₹${amountPaid.toLocaleString()} • Due: ₹${balanceDue.toLocaleString()})`}
           </button>
         </div>

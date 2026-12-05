@@ -695,7 +695,7 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
         >
           <div>
             <span style={{ fontSize: '11px', color: '#065F46', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.3px' }}>
-              My Profit Share (Collected)
+              My Margin Share (Paid)
             </span>
             <div style={{ fontFamily: 'var(--font-heading)', fontSize: '24px', fontWeight: 800, color: '#047857', marginTop: '2px' }}>
               ₹{profitSummaryToday.staffShare.toLocaleString('en-IN', { maximumFractionDigits: 2 })}

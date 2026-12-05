@@ -9,6 +9,7 @@ import {
   onSnapshot,
   deleteDoc,
   writeBatch,
+  runTransaction,
   query,
   where
 } from 'firebase/firestore';
@@ -50,6 +51,7 @@ export {
   onSnapshot,
   deleteDoc,
   writeBatch,
+  runTransaction,
   query,
   where,
   signInWithEmailAndPassword,
