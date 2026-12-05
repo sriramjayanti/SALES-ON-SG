@@ -31,8 +31,7 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
   const [discountPercent, setDiscountPercent] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
 
-  // Payment Tracking State with Dual Method (Cash + UPI Split) Support
-  const [paymentMode, setPaymentMode] = useState<'cash' | 'upi' | 'split'>('cash');
+  // Unified Payment Tracking State (Cash & UPI in one section; at least one method compulsory)
   const [cashInput, setCashInput] = useState<string>('');
   const [upiInput, setUpiInput] = useState<string>('');
 
@@ -64,54 +63,30 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
   const gstAmount = (taxableAmount * db.settings.defaultTaxRate) / 100;
   const grandTotal = taxableAmount + gstAmount;
 
-  const parsedCash = parseFloat(cashInput) || 0;
-  const parsedUpi = parseFloat(upiInput) || 0;
-
-  let cashAmount = 0;
-  let upiAmount = 0;
-
-  if (paymentMode === 'cash') {
-    cashAmount = Math.max(0, parsedCash);
-    upiAmount = 0;
-  } else if (paymentMode === 'upi') {
-    cashAmount = 0;
-    upiAmount = Math.max(0, parsedUpi);
-  } else {
-    // split mode: both cash and upi allowed simultaneously
-    cashAmount = Math.max(0, parsedCash);
-    upiAmount = Math.max(0, parsedUpi);
-  }
+  const cashAmount = Math.max(0, parseFloat(cashInput) || 0);
+  const upiAmount = Math.max(0, parseFloat(upiInput) || 0);
 
   const amountPaid = Math.min(grandTotal, Math.max(0, cashAmount + upiAmount));
   const balanceDue = Math.max(0, grandTotal - amountPaid);
 
   const setPresetFull = () => {
-    if (paymentMode === 'cash') {
-      setCashInput(grandTotal.toString());
-      setUpiInput('');
-    } else if (paymentMode === 'upi') {
+    if (upiAmount > 0 && cashAmount === 0) {
       setUpiInput(grandTotal.toString());
       setCashInput('');
     } else {
-      // Split 50-50 default
-      const half = Math.round(grandTotal / 2);
-      setCashInput(half.toString());
-      setUpiInput((grandTotal - half).toString());
+      setCashInput(grandTotal.toString());
+      setUpiInput('');
     }
   };
 
   const setPresetHalf = () => {
     const half = Math.round(grandTotal / 2);
-    if (paymentMode === 'cash') {
-      setCashInput(half.toString());
-      setUpiInput('');
-    } else if (paymentMode === 'upi') {
+    if (upiAmount > 0 && cashAmount === 0) {
       setUpiInput(half.toString());
       setCashInput('');
     } else {
-      const q = Math.round(half / 2);
-      setCashInput(q.toString());
-      setUpiInput((half - q).toString());
+      setCashInput(half.toString());
+      setUpiInput('');
     }
   };
 
@@ -126,13 +101,13 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
     // Compulsory payment check: at least some amount must be paid to confirm order!
     if (amountPaid <= 0) {
       alert(
-        '⚠️ Compulsory Payment Required: Please enter the payment amount received from the shopkeeper (Cash, UPI, or Split Cash+UPI). An initial payment must be recorded before confirming the order (partial payment is accepted).'
+        '⚠️ Compulsory Payment Required: Please enter the payment amount received from the shopkeeper (Cash, UPI, or both). An initial payment must be recorded before confirming the order (partial payment is accepted).'
       );
       return;
     }
 
     const finalPaymentMethod =
-      paymentMode === 'split' || (cashAmount > 0 && upiAmount > 0)
+      cashAmount > 0 && upiAmount > 0
         ? 'split'
         : upiAmount > 0
         ? 'upi'
@@ -351,173 +326,63 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
             </span>
           </div>
 
-          {/* Payment Method Selector: Cash / UPI / Split (Both simultaneously) */}
-          <div style={{ marginBottom: '14px' }}>
-            <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
-              Select Payment Mode
-            </label>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.3fr', gap: '6px' }}>
-              <button
-                type="button"
-                onClick={() => setPaymentMode('cash')}
-                style={{
-                  padding: '9px 6px',
-                  borderRadius: '6px',
-                  border: paymentMode === 'cash' ? '2px solid var(--primary)' : '1px solid var(--border)',
-                  background: paymentMode === 'cash' ? 'var(--primary-light)' : '#FFF',
-                  color: paymentMode === 'cash' ? 'var(--primary)' : 'var(--text-primary)',
-                  fontWeight: paymentMode === 'cash' ? 700 : 500,
-                  fontSize: '12.5px',
-                  cursor: 'pointer'
-                }}
-              >
-                💵 Cash Only
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMode('upi')}
-                style={{
-                  padding: '9px 6px',
-                  borderRadius: '6px',
-                  border: paymentMode === 'upi' ? '2px solid var(--primary)' : '1px solid var(--border)',
-                  background: paymentMode === 'upi' ? 'var(--primary-light)' : '#FFF',
-                  color: paymentMode === 'upi' ? 'var(--primary)' : 'var(--text-primary)',
-                  fontWeight: paymentMode === 'upi' ? 700 : 500,
-                  fontSize: '12.5px',
-                  cursor: 'pointer'
-                }}
-              >
-                📱 UPI / Online
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setPaymentMode('split')}
-                style={{
-                  padding: '9px 6px',
-                  borderRadius: '6px',
-                  border: paymentMode === 'split' ? '2px solid #059669' : '1px solid var(--border)',
-                  background: paymentMode === 'split' ? '#ECFDF5' : '#FFF',
-                  color: paymentMode === 'split' ? '#047857' : 'var(--text-primary)',
-                  fontWeight: paymentMode === 'split' ? 700 : 600,
-                  fontSize: '12.5px',
-                  cursor: 'pointer'
-                }}
-              >
-                ⚡ Cash + UPI Split
-              </button>
+          {/* UNIFIED PAYMENT ENTRY (CASH & UPI IN ONE SECTION — ONE METHOD IS ENOUGH) */}
+          <div style={{ background: '#FAFDFB', border: '1.5px solid #A7F3D0', borderRadius: 'var(--radius-md)', padding: '12px', marginBottom: '12px' }}>
+            <div style={{ fontSize: '12px', fontWeight: 600, color: '#065F46', marginBottom: '10px' }}>
+              Enter payment in Cash, UPI, or both (one method is enough):
             </div>
-          </div>
-
-          {/* DUAL PAYMENT / SPLIT INPUT FIELDS */}
-          {paymentMode === 'split' ? (
-            <div style={{ background: '#FAFDFB', border: '1.5px dashed #A7F3D0', borderRadius: 'var(--radius-md)', padding: '12px', marginBottom: '12px' }}>
-              <div style={{ fontSize: '12px', fontWeight: 700, color: '#047857', marginBottom: '8px' }}>
-                Split Payment Entry (e.g. ₹3,000 Cash + ₹2,000 UPI):
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
-                    💵 Cash Portion (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={grandTotal}
-                    value={cashInput}
-                    onChange={(e) => setCashInput(e.target.value)}
-                    placeholder="0"
-                    style={{
-                      width: '100%',
-                      fontSize: '16px',
-                      fontWeight: 700,
-                      color: 'var(--text-primary)',
-                      padding: '8px 10px'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '4px' }}>
-                    📱 UPI Portion (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={grandTotal}
-                    value={upiInput}
-                    onChange={(e) => setUpiInput(e.target.value)}
-                    placeholder="0"
-                    style={{
-                      width: '100%',
-                      fontSize: '16px',
-                      fontWeight: 700,
-                      color: 'var(--text-primary)',
-                      padding: '8px 10px'
-                    }}
-                  />
-                </div>
-              </div>
-              <div style={{ fontSize: '11px', color: '#047857', marginTop: '6px', fontWeight: 600 }}>
-                Combined Paid: ₹{amountPaid.toLocaleString()} (Cash: ₹{cashAmount.toLocaleString()} + UPI: ₹{upiAmount.toLocaleString()})
-              </div>
-            </div>
-          ) : paymentMode === 'cash' ? (
-            <div style={{ marginBottom: '12px' }}>
-              <label style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
-                💵 Cash Amount Received (₹) *
-              </label>
-              <div style={{ position: 'relative' }}>
-                <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', fontWeight: 700, fontSize: '18px', color: 'var(--primary)' }}>
-                  ₹
-                </span>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', display: 'block', marginBottom: '4px' }}>
+                  💵 Cash (₹)
+                </label>
                 <input
                   type="number"
                   min={0}
                   max={grandTotal}
                   value={cashInput}
                   onChange={(e) => setCashInput(e.target.value)}
-                  placeholder="Enter cash collected"
+                  placeholder="0"
                   style={{
                     width: '100%',
-                    paddingLeft: '32px',
-                    fontSize: '18px',
+                    fontSize: '17px',
                     fontWeight: 700,
                     color: 'var(--text-primary)',
-                    borderColor: 'var(--primary)'
+                    padding: '9px 10px',
+                    borderColor: cashAmount > 0 ? 'var(--primary)' : undefined
                   }}
                 />
               </div>
-            </div>
-          ) : (
-            <div style={{ marginBottom: '12px' }}>
-              <label style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
-                📱 UPI Amount Transferred (₹) *
-              </label>
-              <div style={{ position: 'relative' }}>
-                <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', fontWeight: 700, fontSize: '18px', color: 'var(--primary)' }}>
-                  ₹
-                </span>
+
+              <div>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)', display: 'block', marginBottom: '4px' }}>
+                  📱 UPI / Online (₹)
+                </label>
                 <input
                   type="number"
                   min={0}
                   max={grandTotal}
                   value={upiInput}
                   onChange={(e) => setUpiInput(e.target.value)}
-                  placeholder="Enter UPI amount paid"
+                  placeholder="0"
                   style={{
                     width: '100%',
-                    paddingLeft: '32px',
-                    fontSize: '18px',
+                    fontSize: '17px',
                     fontWeight: 700,
                     color: 'var(--text-primary)',
-                    borderColor: 'var(--primary)'
+                    padding: '9px 10px',
+                    borderColor: upiAmount > 0 ? 'var(--primary)' : undefined
                   }}
                 />
               </div>
             </div>
-          )}
+            {amountPaid > 0 && (
+              <div style={{ fontSize: '11.5px', color: '#047857', marginTop: '8px', fontWeight: 600 }}>
+                Total Collected: ₹{amountPaid.toLocaleString()}
+                {cashAmount > 0 && upiAmount > 0 ? ` (Cash: ₹${cashAmount.toLocaleString()} + UPI: ₹${upiAmount.toLocaleString()})` : ''}
+              </div>
+            )}
+          </div>
 
           {/* Quick Amount Preset Chips (No ₹0 credit button because initial payment is compulsory!) */}
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '14px' }}>
@@ -598,7 +463,7 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
               <span style={{ color: 'var(--text-secondary)' }}>Amount Paid Now:</span>
               <strong style={{ color: '#047857' }}>
                 ₹{amountPaid.toLocaleString()}
-                {paymentMode === 'split' && ` (Cash: ₹${cashAmount} + UPI: ₹${upiAmount})`}
+                {cashAmount > 0 && upiAmount > 0 ? ` (Cash: ₹${cashAmount} + UPI: ₹${upiAmount})` : ''}
               </strong>
             </div>
 

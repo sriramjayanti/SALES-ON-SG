@@ -147,6 +147,7 @@ export interface OrderItemSnapshot {
   unit: string;
   qty: number;
   unitPrice: number;
+  netAmount?: number; // Snapshot of Admin net cost price at order time (never exposed to staff UI)
   discountPercent: number;
   discountAmount: number;
   taxRate: number;

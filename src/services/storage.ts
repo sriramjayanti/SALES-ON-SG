@@ -1019,6 +1019,7 @@ export const StorageService = {
         unit: liveProduct.unit,
         qty,
         unitPrice: liveProduct.sellPrice,
+        netAmount: liveProduct.netAmount,
         discountPercent: 0,
         discountAmount: 0,
         taxRate: liveProduct.taxRate,
@@ -1366,6 +1367,105 @@ export const StorageService = {
       o.invoiceNo.toLowerCase() === clean ||
       o.invoiceNo.toLowerCase() === noHash
     );
+  },
+
+  // PROFIT SHARE CALCULATION (50/50 split on collected amount only, strictly per-staff)
+  calculateOrderProfitShare(order: Order, products: Product[], overrideCollectedAmount?: number) {
+    if (!order || order.status !== 'completed' || order.isDeleted) {
+      return {
+        totalOrderProfit: 0,
+        collectedAmount: 0,
+        collectedProfit: 0,
+        staffShare: 0,
+        adminShare: 0
+      };
+    }
+
+    const rawCollected = overrideCollectedAmount !== undefined ? overrideCollectedAmount : (order.amountPaid || 0);
+    const collectedAmount = Math.min(order.grandTotal, Math.max(0, Number(rawCollected) || 0));
+    if (order.grandTotal <= 0 || collectedAmount <= 0) {
+      return {
+        totalOrderProfit: 0,
+        collectedAmount: 0,
+        collectedProfit: 0,
+        staffShare: 0,
+        adminShare: 0
+      };
+    }
+
+    const collectionRatio = Math.min(1, Math.max(0, collectedAmount / order.grandTotal));
+    const totalOrderProfit = (order.items || []).reduce((sum, item) => {
+      const liveProd = products.find((p) => p.id === item.productId);
+      const rawNet = item.netAmount !== undefined && item.netAmount !== null ? item.netAmount : liveProd?.netAmount;
+      if (rawNet === undefined || rawNet === null || rawNet === ('' as any)) return sum;
+      const unitNet = Number(rawNet);
+      if (isNaN(unitNet)) return sum;
+      const itemProfit = Math.max(0, item.lineTotal - unitNet * item.qty);
+      return sum + itemProfit;
+    }, 0);
+
+    const collectedProfit = totalOrderProfit * collectionRatio;
+    const staffShare = Math.round(collectedProfit * 0.5 * 100) / 100;
+    const adminShare = Math.round(collectedProfit * 0.5 * 100) / 100;
+
+    return {
+      totalOrderProfit: Math.round(totalOrderProfit * 100) / 100,
+      collectedAmount: Math.round(collectedAmount * 100) / 100,
+      collectedProfit: Math.round(collectedProfit * 100) / 100,
+      staffShare,
+      adminShare
+    };
+  },
+
+  calculateStaffProfitSummary(
+    employeeId: string,
+    orders: Order[],
+    products: Product[],
+    dateString?: string
+  ) {
+    const empOrders = orders.filter(
+      (o) =>
+        o.employeeId === employeeId &&
+        o.status === 'completed' &&
+        !o.isDeleted
+    );
+
+    let totalCollectedSales = 0;
+    let totalCollectedProfit = 0;
+    let totalStaffShare = 0;
+    let totalAdminShare = 0;
+    let periodOrderCount = 0;
+
+    empOrders.forEach((order) => {
+      let collectedForPeriod = order.amountPaid || 0;
+      if (dateString) {
+        if (Array.isArray(order.paymentHistory) && order.paymentHistory.length > 0) {
+          const paidOnDate = order.paymentHistory
+            .filter((p) => p.timestamp && p.timestamp.split('T')[0] === dateString)
+            .reduce((s, p) => s + (Number(p.amount) || 0), 0);
+          collectedForPeriod = Math.min(order.amountPaid || 0, paidOnDate);
+        } else {
+          collectedForPeriod = order.dateString === dateString ? (order.amountPaid || 0) : 0;
+        }
+      }
+
+      if (collectedForPeriod > 0 || !dateString || order.dateString === dateString) {
+        if (collectedForPeriod > 0) periodOrderCount += 1;
+        const res = this.calculateOrderProfitShare(order, products, collectedForPeriod);
+        totalCollectedSales += res.collectedAmount;
+        totalCollectedProfit += res.collectedProfit;
+        totalStaffShare += res.staffShare;
+        totalAdminShare += res.adminShare;
+      }
+    });
+
+    return {
+      orderCount: periodOrderCount,
+      collectedSales: Math.round(totalCollectedSales * 100) / 100,
+      collectedProfit: Math.round(totalCollectedProfit * 100) / 100,
+      staffShare: Math.round(totalStaffShare * 100) / 100,
+      adminShare: Math.round(totalAdminShare * 100) / 100
+    };
   }
 };
 

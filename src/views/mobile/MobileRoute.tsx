@@ -67,10 +67,22 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
 
   // Daily Route Auto-Rotation: match route according to the day of week (0=Sun, 1=Mon, ..., 6=Sat)
   const selectedDayOfWeek = new Date(selectedDate).getDay();
-  const scheduledRouteForDay = availableRoutes.find(
-    (r) => Array.isArray(r.defaultWeekdays) && r.defaultWeekdays.includes(selectedDayOfWeek)
-  );
-  const defaultRouteId = scheduledRouteForDay?.id || availableRoutes[0]?.id || '';
+  const matchingDayRoutes = availableRoutes
+    .filter((r) => Array.isArray(r.defaultWeekdays) && r.defaultWeekdays.includes(selectedDayOfWeek))
+    .sort((a, b) => (a.defaultWeekdays?.length || 7) - (b.defaultWeekdays?.length || 7));
+  const scheduledRouteForDay =
+    matchingDayRoutes.length > 0
+      ? matchingDayRoutes[
+          matchingDayRoutes[0].defaultWeekdays.length === 1
+            ? 0
+            : selectedDayOfWeek % matchingDayRoutes.length
+        ]
+      : undefined;
+  const defaultRouteId =
+    scheduledRouteForDay?.id ||
+    availableRoutes[selectedDayOfWeek % (availableRoutes.length || 1)]?.id ||
+    availableRoutes[0]?.id ||
+    '';
 
   const [activeRouteId, setActiveRouteId] = useState<string>(() => {
     return scheduledRouteForDay?.id || localStorage.getItem('selected_route_id') || defaultRouteId;
@@ -84,13 +96,27 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
       const fallback = availableRoutes[selectedDayOfWeek % availableRoutes.length];
       if (fallback) setActiveRouteId(fallback.id);
     }
-  }, [selectedDate, availableRoutes.length]);
+  }, [selectedDate, scheduledRouteForDay?.id, availableRoutes.length]);
 
   const currentRoute: Route | undefined =
-    scheduledRouteForDay ||
     availableRoutes.find((r) => r.id === activeRouteId) ||
+    scheduledRouteForDay ||
     availableRoutes[selectedDayOfWeek % (availableRoutes.length || 1)] ||
     availableRoutes[0];
+
+  const currentRouteCity = (() => {
+    if (!currentRoute) return '';
+    if (currentRoute.area && currentRoute.area.trim()) return currentRoute.area.trim();
+    const cities = Array.from(
+      new Set(
+        db.shops
+          .filter((s) => s.routeId === currentRoute.id && !s.isDeleted && s.city)
+          .map((s) => s.city.trim())
+          .filter(Boolean)
+      )
+    );
+    return cities.join(', ');
+  })();
 
   // Holiday check
   const holiday = db.holidays.find((h) => h.dateString === selectedDate && !h.isDeleted && h.active !== false);
@@ -217,15 +243,13 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
     alert(`New Route "${created.name}" created and assigned!`);
   };
 
-  // Dual Payment Collection Modal State
+  // Unified Payment Collection Modal State
   const [collectModalShop, setCollectModalShop] = useState<{ shop: Shop; due: number } | null>(null);
-  const [collectMode, setCollectMode] = useState<'cash' | 'upi' | 'split'>('cash');
   const [collectCashInput, setCollectCashInput] = useState<string>('');
   const [collectUpiInput, setCollectUpiInput] = useState<string>('');
 
   const openCollectModal = (shop: Shop, due: number) => {
     setCollectModalShop({ shop, due });
-    setCollectMode('cash');
     setCollectCashInput(due.toString());
     setCollectUpiInput('');
   };
@@ -235,20 +259,12 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
     if (!collectModalShop) return;
     const { shop, due } = collectModalShop;
 
-    let cAmt = 0;
-    let uAmt = 0;
-    if (collectMode === 'cash') {
-      cAmt = parseFloat(collectCashInput) || 0;
-    } else if (collectMode === 'upi') {
-      uAmt = parseFloat(collectUpiInput) || 0;
-    } else {
-      cAmt = parseFloat(collectCashInput) || 0;
-      uAmt = parseFloat(collectUpiInput) || 0;
-    }
+    const cAmt = Math.max(0, parseFloat(collectCashInput) || 0);
+    const uAmt = Math.max(0, parseFloat(collectUpiInput) || 0);
 
     const totalCollected = cAmt + uAmt;
     if (totalCollected <= 0) {
-      alert('⚠️ Compulsory Payment Required: Please enter at least some amount to collect (Cash, UPI, or Split). Partial payment is allowed.');
+      alert('⚠️ Compulsory Payment Required: Please enter Cash, UPI, or both amounts (> ₹0).');
       return;
     }
 
@@ -403,8 +419,8 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
               <span className="status-chip active">Assigned</span>
             </div>
 
-            <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-              {currentRoute.area}
+            <div style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <MapPin size={12} color="var(--primary)" /> {currentRouteCity || currentRoute.area}
             </div>
 
             {/* Assigned Sales Team */}
@@ -1051,142 +1067,40 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
               </div>
             </div>
 
-            {/* Payment Method Selector */}
-            <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '6px', color: 'var(--text-secondary)' }}>
-              Select Payment Mode:
+            {/* Unified Payment Collection Inputs */}
+            <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '8px', color: 'var(--text-secondary)' }}>
+              Enter Payment Received (Cash and/or UPI — one method is enough):
             </label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginBottom: '14px' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  setCollectMode('cash');
-                  setCollectCashInput(collectModalShop.due.toString());
-                  setCollectUpiInput('');
-                }}
-                style={{
-                  padding: '9px 6px',
-                  borderRadius: 'var(--radius-md)',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  border: collectMode === 'cash' ? '2px solid var(--primary)' : '1px solid var(--border)',
-                  background: collectMode === 'cash' ? 'var(--primary-light)' : '#FFF',
-                  color: collectMode === 'cash' ? 'var(--primary)' : 'var(--text-secondary)'
-                }}
-              >
-                💵 Cash
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setCollectMode('upi');
-                  setCollectUpiInput(collectModalShop.due.toString());
-                  setCollectCashInput('');
-                }}
-                style={{
-                  padding: '9px 6px',
-                  borderRadius: 'var(--radius-md)',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  border: collectMode === 'upi' ? '2px solid #2563EB' : '1px solid var(--border)',
-                  background: collectMode === 'upi' ? '#EFF6FF' : '#FFF',
-                  color: collectMode === 'upi' ? '#2563EB' : 'var(--text-secondary)'
-                }}
-              >
-                📱 UPI
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setCollectMode('split');
-                  const half = Math.round(collectModalShop.due / 2);
-                  setCollectCashInput(half.toString());
-                  setCollectUpiInput((collectModalShop.due - half).toString());
-                }}
-                style={{
-                  padding: '9px 6px',
-                  borderRadius: 'var(--radius-md)',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  border: collectMode === 'split' ? '2px solid #D97706' : '1px solid var(--border)',
-                  background: collectMode === 'split' ? '#FFFBEB' : '#FFF',
-                  color: collectMode === 'split' ? '#B45309' : 'var(--text-secondary)'
-                }}
-              >
-                ⚡ Split
-              </button>
-            </div>
-
-            {/* Inputs based on mode */}
-            {collectMode === 'cash' && (
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>
-                  💵 Cash Amount (₹)
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '14px' }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, marginBottom: '4px' }}>
+                  💵 Cash (₹)
                 </label>
                 <input
                   type="number"
-                  min="1"
+                  min="0"
                   step="any"
                   value={collectCashInput}
                   onChange={(e) => setCollectCashInput(e.target.value)}
-                  placeholder="Enter cash collected"
+                  placeholder="0"
                   style={{ width: '100%', height: '42px', fontSize: '15px', fontWeight: 700 }}
-                  required
                 />
               </div>
-            )}
-
-            {collectMode === 'upi' && (
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '4px' }}>
-                  📱 UPI Amount (₹)
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, marginBottom: '4px' }}>
+                  📱 UPI / Online (₹)
                 </label>
                 <input
                   type="number"
-                  min="1"
+                  min="0"
                   step="any"
                   value={collectUpiInput}
                   onChange={(e) => setCollectUpiInput(e.target.value)}
-                  placeholder="Enter UPI collected"
+                  placeholder="0"
                   style={{ width: '100%', height: '42px', fontSize: '15px', fontWeight: 700 }}
-                  required
                 />
               </div>
-            )}
-
-            {collectMode === 'split' && (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '14px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, marginBottom: '4px' }}>
-                    💵 Cash (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={collectCashInput}
-                    onChange={(e) => setCollectCashInput(e.target.value)}
-                    placeholder="Cash part"
-                    style={{ width: '100%', height: '42px', fontSize: '15px', fontWeight: 700 }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 700, marginBottom: '4px' }}>
-                    📱 UPI (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={collectUpiInput}
-                    onChange={(e) => setCollectUpiInput(e.target.value)}
-                    placeholder="UPI part"
-                    style={{ width: '100%', height: '42px', fontSize: '15px', fontWeight: 700 }}
-                  />
-                </div>
-              </div>
-            )}
+            </div>
 
             {/* Total collected calculation and remaining balance hint */}
             {(() => {

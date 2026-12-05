@@ -38,7 +38,9 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
   const shop = db.shops.find((s) => s.id === shopId);
 
   const allCategories = db.categories.filter((c) => !c.isDeleted && c.status !== 'inactive' && c.active !== false);
-  const rawProducts = db.products.filter((p) => p.active && !p.isDeleted);
+  const rawProducts = db.products.filter(
+    (p) => p.active && !p.isDeleted && allCategories.some((c) => c.id === p.categoryId)
+  );
 
   // If sales agent has assigned product categories, show ONLY those categories & products
   const hasCategoryRestriction =
@@ -63,9 +65,8 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
   const [noOrderReason, setNoOrderReason] = useState<string>('Shop Owner Unavailable');
   const [stockWarning, setStockWarning] = useState<string | null>(null);
 
-  // Dual Payment Collection Modal State
+  // Unified Payment Collection Modal State (Cash & UPI in one section)
   const [collectModalOrder, setCollectModalOrder] = useState<Order | null>(null);
-  const [collectMode, setCollectMode] = useState<'cash' | 'upi' | 'split'>('cash');
   const [collectCashInput, setCollectCashInput] = useState<string>('');
   const [collectUpiInput, setCollectUpiInput] = useState<string>('');
 
@@ -211,7 +212,6 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
   const openCollectModal = (order: Order) => {
     setCollectModalOrder(order);
     const pending = order.grandTotal - (order.amountPaid || 0);
-    setCollectMode('cash');
     setCollectCashInput(pending.toString());
     setCollectUpiInput('');
   };
@@ -219,23 +219,12 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
   const submitCollectPayment = () => {
     if (!collectModalOrder) return;
     const pendingAmt = collectModalOrder.grandTotal - (collectModalOrder.amountPaid || 0);
-    const parsedCash = parseFloat(collectCashInput) || 0;
-    const parsedUpi = parseFloat(collectUpiInput) || 0;
-
-    let cAmt = 0;
-    let uAmt = 0;
-    if (collectMode === 'cash') {
-      cAmt = parsedCash;
-    } else if (collectMode === 'upi') {
-      uAmt = parsedUpi;
-    } else {
-      cAmt = parsedCash;
-      uAmt = parsedUpi;
-    }
+    const cAmt = Math.max(0, parseFloat(collectCashInput) || 0);
+    const uAmt = Math.max(0, parseFloat(collectUpiInput) || 0);
 
     const totalCollected = cAmt + uAmt;
     if (totalCollected <= 0) {
-      alert('Please enter a valid payment amount (> 0).');
+      alert('⚠️ Compulsory Payment: Please enter Cash, UPI, or both amounts (> ₹0).');
       return;
     }
 
@@ -672,10 +661,10 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
               </div>
             )}
 
-            {/* Product Items List with 1-Tap Stepper */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {/* Product Items Grid (2 Products Side-by-Side per Row) */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px' }}>
               {filteredProducts.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
+                <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
                   No products found matching filters.
                 </div>
               ) : (
@@ -690,89 +679,99 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
                       key={prod.id}
                       style={{
                         background: '#FFF',
-                        border: '1px solid var(--border)',
+                        border: qty > 0 ? '1.5px solid var(--primary)' : '1px solid var(--border)',
                         borderRadius: 'var(--radius-md)',
-                        padding: '12px 14px',
+                        padding: '10px',
                         display: 'flex',
-                        alignItems: 'center',
+                        flexDirection: 'column',
                         justifyContent: 'space-between',
-                        boxShadow: 'var(--shadow-sm)'
+                        gap: '8px',
+                        boxShadow: 'var(--shadow-sm)',
+                        minWidth: 0
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: 1 }}>
-                        {prod.imageUrl ? (
-                          <img
-                            src={prod.imageUrl}
-                            alt={prod.name}
-                            style={{
-                              width: '44px',
-                              height: '44px',
-                              borderRadius: 'var(--radius-sm)',
-                              objectFit: 'cover'
-                            }}
-                          />
-                        ) : (
-                          <div
-                            style={{
-                              width: '44px',
-                              height: '44px',
-                              borderRadius: 'var(--radius-sm)',
-                              background: 'var(--primary-light)',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              color: 'var(--primary)',
-                              fontWeight: 700
-                            }}
-                          >
-                            {prod.name.charAt(0)}
-                          </div>
-                        )}
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                          {prod.imageUrl ? (
+                            <img
+                              src={prod.imageUrl}
+                              alt={prod.name}
+                              style={{
+                                width: '38px',
+                                height: '38px',
+                                borderRadius: 'var(--radius-sm)',
+                                objectFit: 'cover',
+                                flexShrink: 0
+                              }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                width: '38px',
+                                height: '38px',
+                                borderRadius: 'var(--radius-sm)',
+                                background: 'var(--primary-light)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: 'var(--primary)',
+                                fontWeight: 700,
+                                fontSize: '15px',
+                                flexShrink: 0
+                              }}
+                            >
+                              {prod.name.charAt(0)}
+                            </div>
+                          )}
 
-                        <div style={{ minWidth: 0 }}>
-                          <h4
-                            style={{
-                              fontSize: '14px',
-                              fontWeight: 600,
-                              color: 'var(--text-primary)',
-                              whiteSpace: 'nowrap',
-                              textOverflow: 'ellipsis',
-                              overflow: 'hidden'
-                            }}
-                          >
-                            {prod.name}
-                          </h4>
-                          <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--primary)', marginTop: '2px' }}>
-                            ₹{prod.sellPrice} <span style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 400 }}>/{prod.unit}</span>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <h4
+                              style={{
+                                fontSize: '12.5px',
+                                fontWeight: 600,
+                                color: 'var(--text-primary)',
+                                lineHeight: 1.25,
+                                display: '-webkit-box',
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                                margin: 0
+                              }}
+                            >
+                              {prod.name}
+                            </h4>
+                            <div style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--primary)', marginTop: '2px' }}>
+                              ₹{prod.sellPrice} <span style={{ fontSize: '10px', color: 'var(--text-secondary)', fontWeight: 400 }}>/{prod.unit}</span>
+                            </div>
                           </div>
+                        </div>
 
-                          {/* Available Stock & Expiry Information Badges */}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', flexWrap: 'wrap' }}>
-                            {isOut ? (
-                              <span style={{ fontSize: '11px', fontWeight: 700, color: '#DC2626', background: '#FEE2E2', padding: '2px 6px', borderRadius: '4px' }}>
-                                ❌ Out of Stock (0 today)
-                              </span>
-                            ) : isLow ? (
-                              <span style={{ fontSize: '11px', fontWeight: 700, color: '#B45309', background: '#FEF3C7', padding: '2px 6px', borderRadius: '4px' }}>
-                                ⚠️ Low Stock: {prod.stock} available today
-                              </span>
-                            ) : (
-                              <span style={{ fontSize: '11px', fontWeight: 600, color: '#047857', background: '#ECFDF5', padding: '2px 6px', borderRadius: '4px' }}>
-                                ✓ Available: {prod.stock} {prod.unit}
-                              </span>
-                            )}
-                            {prod.expiryDate && (
-                              <span style={{ fontSize: '10.5px', color: 'var(--text-secondary)', background: '#F1F5F9', padding: '2px 5px', borderRadius: '4px' }}>
-                                Exp: {prod.expiryDate}
-                              </span>
-                            )}
-                          </div>
+                        {/* Available Stock & Expiry Badges */}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                          {isOut ? (
+                            <span style={{ fontSize: '10px', fontWeight: 700, color: '#DC2626', background: '#FEE2E2', padding: '1px 5px', borderRadius: '4px' }}>
+                              ❌ Out (0)
+                            </span>
+                          ) : isLow ? (
+                            <span style={{ fontSize: '10px', fontWeight: 700, color: '#B45309', background: '#FEF3C7', padding: '1px 5px', borderRadius: '4px' }}>
+                              ⚠️ Low: {prod.stock}
+                            </span>
+                          ) : (
+                            <span style={{ fontSize: '10px', fontWeight: 600, color: '#047857', background: '#ECFDF5', padding: '1px 5px', borderRadius: '4px' }}>
+                              ✓ Stock: {prod.stock}
+                            </span>
+                          )}
+                          {prod.expiryDate && (
+                            <span style={{ fontSize: '9.5px', color: 'var(--text-secondary)', background: '#F1F5F9', padding: '1px 4px', borderRadius: '4px' }}>
+                              Exp: {prod.expiryDate}
+                            </span>
+                          )}
                         </div>
                       </div>
 
                       {/* 1-Tap Stepper & Direct Typing Input */}
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
-                        <div className="quantity-stepper">
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '3px' }}>
+                        <div className="quantity-stepper" style={{ justifyContent: 'space-between', width: '100%' }}>
                           <button
                             className="step-btn"
                             onClick={() => updateQty(prod.id, -1)}
@@ -780,7 +779,7 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
                             style={{ opacity: qty === 0 ? 0.35 : 1 }}
                             title="Decrease Quantity"
                           >
-                            <Minus size={14} />
+                            <Minus size={13} />
                           </button>
 
                           <input
@@ -796,6 +795,7 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
                             onClick={(e) => (e.target as HTMLInputElement).select()}
                             title="Type quantity directly or use +/-"
                             style={{
+                              width: '40px',
                               borderColor: prod.stock !== undefined && qty >= availableStock && availableStock > 0 ? '#D97706' : undefined
                             }}
                           />
@@ -807,11 +807,11 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
                             style={{ opacity: prod.stock !== undefined && qty >= availableStock ? 0.35 : 1 }}
                             title={prod.stock !== undefined && qty >= availableStock ? `Max available stock (${availableStock}) reached` : 'Increase Quantity'}
                           >
-                            <Plus size={14} />
+                            <Plus size={13} />
                           </button>
                         </div>
                         {prod.stock !== undefined && qty >= availableStock && availableStock > 0 && (
-                          <span style={{ fontSize: '10px', color: '#B45309', fontWeight: 600 }}>
+                          <span style={{ fontSize: '9.5px', color: '#B45309', fontWeight: 600, textAlign: 'center' }}>
                             Max {availableStock} reached
                           </span>
                         )}
@@ -1037,82 +1037,11 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
 
               <div>
                 <label style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', display: 'block', marginBottom: '6px' }}>
-                  Payment Mode
+                  Enter Payment Received (Cash and/or UPI — at least one is compulsory)
                 </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.3fr', gap: '6px' }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCollectMode('cash');
-                      const due = collectModalOrder.grandTotal - (collectModalOrder.amountPaid || 0);
-                      setCollectCashInput(due.toString());
-                      setCollectUpiInput('');
-                    }}
-                    style={{
-                      padding: '8px 4px',
-                      borderRadius: '6px',
-                      border: collectMode === 'cash' ? '2px solid var(--primary)' : '1px solid var(--border)',
-                      background: collectMode === 'cash' ? 'var(--primary-light)' : '#FFF',
-                      color: collectMode === 'cash' ? 'var(--primary)' : 'var(--text-primary)',
-                      fontWeight: collectMode === 'cash' ? 700 : 500,
-                      fontSize: '12px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    💵 Cash
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCollectMode('upi');
-                      const due = collectModalOrder.grandTotal - (collectModalOrder.amountPaid || 0);
-                      setCollectUpiInput(due.toString());
-                      setCollectCashInput('');
-                    }}
-                    style={{
-                      padding: '8px 4px',
-                      borderRadius: '6px',
-                      border: collectMode === 'upi' ? '2px solid var(--primary)' : '1px solid var(--border)',
-                      background: collectMode === 'upi' ? 'var(--primary-light)' : '#FFF',
-                      color: collectMode === 'upi' ? 'var(--primary)' : 'var(--text-primary)',
-                      fontWeight: collectMode === 'upi' ? 700 : 500,
-                      fontSize: '12px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    📱 UPI
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCollectMode('split');
-                      const due = collectModalOrder.grandTotal - (collectModalOrder.amountPaid || 0);
-                      const half = Math.round(due / 2);
-                      setCollectCashInput(half.toString());
-                      setCollectUpiInput((due - half).toString());
-                    }}
-                    style={{
-                      padding: '8px 4px',
-                      borderRadius: '6px',
-                      border: collectMode === 'split' ? '2px solid #059669' : '1px solid var(--border)',
-                      background: collectMode === 'split' ? '#ECFDF5' : '#FFF',
-                      color: collectMode === 'split' ? '#047857' : 'var(--text-primary)',
-                      fontWeight: collectMode === 'split' ? 700 : 600,
-                      fontSize: '12px',
-                      cursor: 'pointer'
-                    }}
-                  >
-                    ⚡ Cash + UPI Split
-                  </button>
-                </div>
-              </div>
-
-              {collectMode === 'split' ? (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                   <div>
-                    <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>💵 Cash Portion (₹)</label>
+                    <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>💵 Cash (₹)</label>
                     <input
                       type="number"
                       min={0}
@@ -1123,7 +1052,7 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
                     />
                   </div>
                   <div>
-                    <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>📱 UPI Portion (₹)</label>
+                    <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>📱 UPI / Online (₹)</label>
                     <input
                       type="number"
                       min={0}
@@ -1134,31 +1063,7 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
                     />
                   </div>
                 </div>
-              ) : collectMode === 'cash' ? (
-                <div>
-                  <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>💵 Cash Amount Received (₹)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={collectCashInput}
-                    onChange={(e) => setCollectCashInput(e.target.value)}
-                    placeholder="Enter cash collected"
-                    style={{ width: '100%', fontSize: '16px', fontWeight: 700 }}
-                  />
-                </div>
-              ) : (
-                <div>
-                  <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>📱 UPI Amount Received (₹)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={collectUpiInput}
-                    onChange={(e) => setCollectUpiInput(e.target.value)}
-                    placeholder="Enter UPI transferred"
-                    style={{ width: '100%', fontSize: '16px', fontWeight: 700 }}
-                  />
-                </div>
-              )}
+              </div>
 
               <div style={{ background: '#FAFDFB', padding: '8px 10px', borderRadius: '4px', fontSize: '12px', display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-secondary)' }}>Total Collecting Now:</span>

@@ -225,8 +225,69 @@ export const AdminEmployees: React.FC = () => {
     return matchesRole && matchesSearch && matchesStatus;
   });
 
+  // Profit share verification totals across filtered staff
+  const shareTotals = filteredEmployees.reduce(
+    (acc, emp) => {
+      const s = StorageService.calculateStaffProfitSummary(emp.id, db.orders, db.products);
+      acc.collectedSales += s.collectedSales;
+      acc.collectedProfit += s.collectedProfit;
+      acc.staffShare += s.staffShare;
+      acc.adminShare += s.adminShare;
+      return acc;
+    },
+    { collectedSales: 0, collectedProfit: 0, staffShare: 0, adminShare: 0 }
+  );
+
   return (
     <div className="table-card">
+      {/* Staff Profit Share Verification Summary Banner (50-50 on Collected Amount) */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+          gap: '12px',
+          padding: '14px 18px',
+          background: '#F8FAFC',
+          borderBottom: '1px solid var(--border)'
+        }}
+      >
+        <div style={{ background: '#FFF', border: '1px solid var(--border)', borderRadius: '8px', padding: '10px 14px' }}>
+          <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+            Collected Sales
+          </div>
+          <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px' }}>
+            ₹{Math.round(shareTotals.collectedSales * 100 / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+          </div>
+        </div>
+
+        <div style={{ background: '#FFF', border: '1px solid var(--border)', borderRadius: '8px', padding: '10px 14px' }}>
+          <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+            Profit on Collected
+          </div>
+          <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--primary)', marginTop: '2px' }}>
+            ₹{(Math.round(shareTotals.collectedProfit * 100) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+          </div>
+        </div>
+
+        <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '8px', padding: '10px 14px' }}>
+          <div style={{ fontSize: '11px', fontWeight: 700, color: '#065F46', textTransform: 'uppercase' }}>
+            Total Staff Share (50%)
+          </div>
+          <div style={{ fontSize: '18px', fontWeight: 800, color: '#047857', marginTop: '2px' }}>
+            ₹{(Math.round(shareTotals.staffShare * 100) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+          </div>
+        </div>
+
+        <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', padding: '10px 14px' }}>
+          <div style={{ fontSize: '11px', fontWeight: 700, color: '#1E40AF', textTransform: 'uppercase' }}>
+            Total Admin Share (50%)
+          </div>
+          <div style={{ fontSize: '18px', fontWeight: 800, color: '#1D4ED8', marginTop: '2px' }}>
+            ₹{(Math.round(shareTotals.adminShare * 100) / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+          </div>
+        </div>
+      </div>
+
       {/* Toolbar */}
       <div className="table-header-toolbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '300px', flexWrap: 'wrap' }}>
@@ -266,6 +327,7 @@ export const AdminEmployees: React.FC = () => {
           <tr>
             <th>Employee & Login</th>
             <th>Role</th>
+            <th>Profit Share (50/50 Collected)</th>
             <th>Assigned Categories</th>
             <th>Assigned Routes</th>
             <th>Status</th>
@@ -275,11 +337,12 @@ export const AdminEmployees: React.FC = () => {
         <tbody>
           {filteredEmployees.length === 0 ? (
             <tr>
-              <td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
+              <td colSpan={7} style={{ textAlign: 'center', padding: '32px', color: 'var(--text-secondary)' }}>
                 No employees found matching filters ({statusFilter === 'active' ? 'Active view' : statusFilter}).
               </td>
             </tr>
           ) : filteredEmployees.map((emp) => {
+            const empShare = StorageService.calculateStaffProfitSummary(emp.id, db.orders, db.products);
             const routeNames = (emp.assignedRouteIds || [])
               .map((rid) => db.routes.find((r) => r.id === rid)?.name)
               .filter(Boolean)
@@ -312,6 +375,26 @@ export const AdminEmployees: React.FC = () => {
                   <span style={{ background: '#F1F5F4', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 600 }}>
                     {emp.role === 'super_admin' ? 'Super Admin' : emp.role === 'admin' ? 'Admin' : emp.role === 'supervisor' ? 'Manager' : 'Sales Executive'}
                   </span>
+                </td>
+
+                <td>
+                  {empShare.collectedSales > 0 || (emp.role !== 'super_admin' && emp.role !== 'admin') ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11.5px' }}>
+                      <div style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
+                        Collected: <span style={{ color: 'var(--text-primary)', fontWeight: 700 }}>₹{empShare.collectedSales.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <span style={{ background: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0', padding: '2px 7px', borderRadius: '4px', fontWeight: 700 }}>
+                          Staff: ₹{empShare.staffShare.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                        </span>
+                        <span style={{ background: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE', padding: '2px 7px', borderRadius: '4px', fontWeight: 700 }}>
+                          Admin: ₹{empShare.adminShare.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>Admin Account</span>
+                  )}
                 </td>
 
                 <td>

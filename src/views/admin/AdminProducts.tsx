@@ -90,15 +90,15 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
   // Form State
   const [name, setName] = useState('');
   const [sku, setSku] = useState('');
-  const [categoryId, setCategoryId] = useState(db.categories[0]?.id || '');
+  const [categoryId, setCategoryId] = useState('');
   const [unit, setUnit] = useState('Bottle');
   const [selectedUnitType, setSelectedUnitType] = useState<string>('Bottle');
   const [customUnit, setCustomUnit] = useState<string>('');
   const [stock, setStock] = useState<string>(''); // Quantity available (No default stock!)
   const [expiryDate, setExpiryDate] = useState<string>(''); // Optional expiry date
   const [lowStockThreshold, setLowStockThreshold] = useState<string>('15');
-  const [sellPrice, setSellPrice] = useState(40);
-  const [mrp, setMrp] = useState(40);
+  const [sellPrice, setSellPrice] = useState<string>('');
+  const [mrp, setMrp] = useState<string>('');
   const [netAmount, setNetAmount] = useState<string>(''); // Net Cost / Purchase Price (Admin Only)
   const [taxRate, setTaxRate] = useState(0);
   const [imageUrl, setImageUrl] = useState('');
@@ -141,19 +141,21 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
     }
   };
 
+  const activeCategories = db.categories.filter((c) => !c.isDeleted && c.status !== 'inactive' && c.active !== false);
+
   const openAddProduct = () => {
     setEditingProduct(null);
     setName('');
     setSku(`SKU-${Date.now().toString().slice(-4)}`);
-    setCategoryId(db.categories[0]?.id || '');
+    setCategoryId('');
     setUnit('Bottle');
     setSelectedUnitType('Bottle');
     setCustomUnit('');
     setStock(''); // strictly empty string, NO default stock!
     setExpiryDate('');
     setLowStockThreshold('15');
-    setSellPrice(40);
-    setMrp(40);
+    setSellPrice('');
+    setMrp('');
     setNetAmount('');
     setTaxRate(0);
     setImageUrl('');
@@ -178,8 +180,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
     setStock(p.stock !== undefined ? String(p.stock) : '');
     setExpiryDate(p.expiryDate || '');
     setLowStockThreshold(String(p.lowStockThreshold || 15));
-    setSellPrice(p.sellPrice);
-    setMrp(p.mrp);
+    setSellPrice(p.sellPrice !== undefined ? String(p.sellPrice) : '');
+    setMrp(p.mrp !== undefined ? String(p.mrp) : '');
     setNetAmount(p.netAmount !== undefined ? String(p.netAmount) : '');
     setTaxRate(p.taxRate);
     setImageUrl(p.imageUrl || '');
@@ -191,12 +193,18 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return alert('Product name is required');
+    if (!categoryId) return alert('Please select a category');
+    if (sellPrice.trim() === '' || isNaN(Number(sellPrice)) || Number(sellPrice) < 0) {
+      return alert('Please enter a valid selling price');
+    }
     if (stock.trim() === '' || isNaN(Number(stock)) || Number(stock) < 0) {
       return alert('Please enter the available stock quantity (must be 0 or higher).');
     }
 
     const finalUnit = selectedUnitType === 'custom' ? (customUnit.trim() || 'Unit') : selectedUnitType;
     const parsedNet = netAmount.trim() !== '' && !isNaN(Number(netAmount)) ? Number(netAmount) : undefined;
+    const parsedSell = Number(sellPrice);
+    const parsedMrp = mrp.trim() !== '' && !isNaN(Number(mrp)) ? Number(mrp) : parsedSell;
 
     if (editingProduct) {
       StorageService.updateProduct(editingProduct.id, {
@@ -207,8 +215,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
         stock: Number(stock),
         expiryDate: expiryDate.trim() || undefined,
         lowStockThreshold: Number(lowStockThreshold) || 15,
-        sellPrice: Number(sellPrice),
-        mrp: Number(mrp),
+        sellPrice: parsedSell,
+        mrp: parsedMrp,
         netAmount: parsedNet,
         taxRate: Number(taxRate),
         imageUrl,
@@ -223,8 +231,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
         stock: Number(stock),
         expiryDate: expiryDate.trim() || undefined,
         lowStockThreshold: Number(lowStockThreshold) || 15,
-        sellPrice: Number(sellPrice),
-        mrp: Number(mrp),
+        sellPrice: parsedSell,
+        mrp: parsedMrp,
         netAmount: parsedNet,
         taxRate: Number(taxRate),
         imageUrl,
@@ -354,7 +362,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
               {/* Category Filter */}
               <select value={selectedCat} onChange={(e) => setSelectedCat(e.target.value)}>
                 <option value="all">All Categories</option>
-                {db.categories.map((c) => (
+                {activeCategories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </select>
@@ -782,13 +790,15 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
             </div>
 
             <div>
-              <label style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Category</label>
+              <label style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)' }}>Category *</label>
               <select
+                required
                 value={categoryId}
                 onChange={(e) => setCategoryId(e.target.value)}
                 style={{ width: '100%', marginTop: '4px' }}
               >
-                {db.categories.map((c) => (
+                <option value="">-- Select Category --</option>
+                {activeCategories.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </select>
@@ -838,7 +848,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
                   min={0}
                   step="any"
                   value={sellPrice}
-                  onChange={(e) => setSellPrice(Number(e.target.value))}
+                  onChange={(e) => setSellPrice(e.target.value)}
+                  placeholder="Enter sell price"
                   style={{ width: '100%', marginTop: '4px', fontWeight: 700, color: 'var(--primary)' }}
                 />
                 <div style={{ fontSize: '10.5px', color: 'var(--text-secondary)', marginTop: '2px' }}>
@@ -853,7 +864,8 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
                   min={0}
                   step="any"
                   value={mrp}
-                  onChange={(e) => setMrp(Number(e.target.value))}
+                  onChange={(e) => setMrp(e.target.value)}
+                  placeholder="Enter MRP"
                   style={{ width: '100%', marginTop: '4px' }}
                 />
                 <div style={{ fontSize: '10.5px', color: 'var(--text-secondary)', marginTop: '2px' }}>
@@ -863,7 +875,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
             </div>
 
             {/* LIVE PROFIT & LOSS ANALYSIS CARD (ADMIN ONLY) */}
-            {isAdmin && netAmount.trim() !== '' && !isNaN(Number(netAmount)) && (
+            {isAdmin && netAmount.trim() !== '' && !isNaN(Number(netAmount)) && sellPrice.trim() !== '' && !isNaN(Number(sellPrice)) && (
               (() => {
                 const cost = Number(netAmount);
                 const selling = Number(sellPrice);

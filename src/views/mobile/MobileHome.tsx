@@ -58,10 +58,22 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
 
   // Daily Route Auto-Rotation: every day automatically change route according to current day of the week
   const todayDayOfWeek = new Date().getDay(); // 0=Sun, 1=Mon, ..., 6=Sat
-  const todayScheduledRoute = availableRoutes.find(
-    (r) => Array.isArray(r.defaultWeekdays) && r.defaultWeekdays.includes(todayDayOfWeek)
-  );
-  const defaultRouteId = todayScheduledRoute?.id || availableRoutes[0]?.id || '';
+  const matchingDayRoutes = availableRoutes
+    .filter((r) => Array.isArray(r.defaultWeekdays) && r.defaultWeekdays.includes(todayDayOfWeek))
+    .sort((a, b) => (a.defaultWeekdays?.length || 7) - (b.defaultWeekdays?.length || 7));
+  const todayScheduledRoute =
+    matchingDayRoutes.length > 0
+      ? matchingDayRoutes[
+          matchingDayRoutes[0].defaultWeekdays.length === 1
+            ? 0
+            : todayDayOfWeek % matchingDayRoutes.length
+        ]
+      : undefined;
+  const defaultRouteId =
+    todayScheduledRoute?.id ||
+    availableRoutes[todayDayOfWeek % (availableRoutes.length || 1)]?.id ||
+    availableRoutes[0]?.id ||
+    '';
 
   const [selectedRouteId, setSelectedRouteId] = useState<string>(() => {
     return todayScheduledRoute?.id || defaultRouteId;
@@ -75,7 +87,7 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
       const fallbackRoute = availableRoutes[todayDayOfWeek % availableRoutes.length];
       if (fallbackRoute) setSelectedRouteId(fallbackRoute.id);
     }
-  }, [todayDayOfWeek, availableRoutes.length]);
+  }, [todayDayOfWeek, todayScheduledRoute?.id, availableRoutes.length]);
 
   const handleRouteChange = (newRouteId: string) => {
     setSelectedRouteId(newRouteId);
@@ -83,10 +95,25 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
   };
 
   const currentRoute: Route | undefined =
-    todayScheduledRoute ||
     availableRoutes.find((r) => r.id === selectedRouteId) ||
+    todayScheduledRoute ||
     availableRoutes[todayDayOfWeek % (availableRoutes.length || 1)] ||
     availableRoutes[0];
+
+  // Dynamic city/area for the active route day (from route.area or its shops' cities)
+  const currentRouteCity = (() => {
+    if (!currentRoute) return '';
+    if (currentRoute.area && currentRoute.area.trim()) return currentRoute.area.trim();
+    const cities = Array.from(
+      new Set(
+        db.shops
+          .filter((s) => s.routeId === currentRoute.id && !s.isDeleted && s.city)
+          .map((s) => s.city.trim())
+          .filter(Boolean)
+      )
+    );
+    return cities.join(', ');
+  })();
 
   // Check holiday
   const todayHoliday = db.holidays.find((h) => h.dateString === todayStr && !h.isDeleted && h.active !== false);
@@ -140,6 +167,19 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
   const cashPaidToday = todayOrders.reduce((sum, o) => sum + (o.cashAmount || (o.paymentMethod === 'cash' ? o.amountPaid : 0) || 0), 0);
   const upiPaidToday = todayOrders.reduce((sum, o) => sum + (o.upiAmount || (o.paymentMethod === 'upi' ? o.amountPaid : 0) || 0), 0);
   const totalSalesToday = todayOrders.reduce((sum, o) => sum + o.grandTotal, 0);
+
+  // Individual Staff Profit Share (on collected amount only; net price & admin share strictly hidden)
+  const profitSummaryToday = StorageService.calculateStaffProfitSummary(
+    currentUser.id,
+    db.orders,
+    db.products,
+    todayStr
+  );
+  const profitSummaryTotal = StorageService.calculateStaffProfitSummary(
+    currentUser.id,
+    db.orders,
+    db.products
+  );
 
   // Delivered sales (only counted after delivery to shop is confirmed!)
   const deliveredOrders = todayOrders.filter((o) => o.deliveryStatus === 'delivered');
@@ -426,10 +466,10 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
               <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '22px', fontWeight: 700, margin: '2px 0 3px 0' }}>
                 {currentRoute?.name || 'No Route Assigned'}
               </h2>
-              {currentRoute?.area && (
+              {currentRouteCity && (
                 <div style={{ fontSize: '12.5px', opacity: 0.95, display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '6px' }}>
                   <MapPin size={13} />
-                  <span>{currentRoute.area}</span>
+                  <span>{currentRouteCity}</span>
                 </div>
               )}
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
@@ -636,6 +676,65 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
             <div style={{ width: '38px', height: '38px', borderRadius: '50%', background: '#FEE2E2', color: '#DC2626', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <CreditCard size={18} />
             </div>
+          </div>
+        </div>
+
+        {/* Individual Staff Profit Share KPI Card (Amount Only, Based on Collected Amount) */}
+        <div
+          style={{
+            background: 'linear-gradient(135deg, #ECFDF5 0%, #FFFFFF 100%)',
+            border: '1.5px solid #34D399',
+            borderRadius: 'var(--radius-md)',
+            padding: '13px 16px',
+            marginBottom: '12px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            boxShadow: 'var(--shadow-sm)'
+          }}
+        >
+          <div>
+            <span style={{ fontSize: '11px', color: '#065F46', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.3px' }}>
+              My Profit Share (Collected)
+            </span>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: '24px', fontWeight: 800, color: '#047857', marginTop: '2px' }}>
+              ₹{profitSummaryToday.staffShare.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+              <span style={{ fontSize: '11.5px', fontWeight: 600, color: 'var(--text-secondary)', marginLeft: '6px' }}>
+                today
+              </span>
+            </div>
+            <div style={{ fontSize: '11px', color: '#065F46', marginTop: '3px', fontWeight: 600 }}>
+              Total Earned: ₹{profitSummaryTotal.staffShare.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+            </div>
+          </div>
+          <div
+            style={{
+              textAlign: 'right',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'flex-end',
+              gap: '4px'
+            }}
+          >
+            <div
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '50%',
+                background: '#10B981',
+                color: '#FFF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontWeight: 800,
+                fontSize: '18px'
+              }}
+            >
+              ₹
+            </div>
+            <span style={{ fontSize: '10px', color: 'var(--text-secondary)', fontWeight: 600 }}>
+              Collected: ₹{profitSummaryToday.collectedSales.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+            </span>
           </div>
         </div>
 

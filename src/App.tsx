@@ -269,14 +269,34 @@ export function App() {
 
               <div style={{ background: '#FFF', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', padding: '16px', marginBottom: '16px' }}>
                 <div style={{ fontSize: '12px', color: 'var(--text-secondary)', textTransform: 'uppercase', fontWeight: 600, marginBottom: '10px' }}>
-                  Active Permissions
+                  My Assigned Permissions
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                  {Object.entries(currentUser.permissions).map(([k, v]) => (
-                    <span key={k} style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '4px', background: v ? 'var(--primary-light)' : 'var(--bg-main)', color: v ? 'var(--primary)' : 'var(--text-muted)' }}>
-                      {k}: {v ? 'YES' : 'NO'}
-                    </span>
-                  ))}
+                  {(() => {
+                    const assignedPerms = Object.entries(currentUser.permissions).filter(([, v]) => Boolean(v));
+                    if (assignedPerms.length === 0) {
+                      return (
+                        <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                          Standard Field Sales Access
+                        </span>
+                      );
+                    }
+                    return assignedPerms.map(([k]) => (
+                      <span
+                        key={k}
+                        style={{
+                          fontSize: '11.5px',
+                          fontWeight: 600,
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          background: 'var(--primary-light)',
+                          color: 'var(--primary)'
+                        }}
+                      >
+                        ✓ {k.replace(/^can/, '').replace(/([A-Z])/g, ' $1').trim()}
+                      </span>
+                    ));
+                  })()}
                 </div>
               </div>
 
