@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { FileText, Printer, Send, X, CheckCircle2, Calendar, Wallet } from 'lucide-react';
 import { Order, BusinessSettings } from '../types';
 import { StorageService } from '../services/storage';
@@ -9,6 +9,7 @@ interface InvoiceModalProps {
 }
 
 export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) => {
+  const mouseDownOnBackdrop = useRef(false);
   if (!order) return null;
 
   const db = StorageService.getDb();
@@ -41,7 +42,18 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ order, onClose }) =>
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        mouseDownOnBackdrop.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (mouseDownOnBackdrop.current && e.target === e.currentTarget) {
+          onClose();
+        }
+        mouseDownOnBackdrop.current = false;
+      }}
+    >
       <div
         className="modal-card"
         style={{ maxWidth: '640px' }}

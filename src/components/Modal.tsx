@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { X } from 'lucide-react';
 
 interface ModalProps {
@@ -18,10 +18,23 @@ export const Modal: React.FC<ModalProps> = ({
   footer,
   maxWidth = '540px'
 }) => {
+  const mouseDownOnBackdrop = useRef(false);
+
   if (!isOpen) return null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        mouseDownOnBackdrop.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (mouseDownOnBackdrop.current && e.target === e.currentTarget) {
+          onClose();
+        }
+        mouseDownOnBackdrop.current = false;
+      }}
+    >
       <div
         className="modal-card"
         style={{ maxWidth }}
