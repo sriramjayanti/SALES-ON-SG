@@ -70,8 +70,8 @@ export const AdminRoutesCalendar: React.FC = () => {
   const activeRouteEmpIds = activeRoute?.assignedEmployeeIds && activeRoute.assignedEmployeeIds.length > 0
     ? activeRoute.assignedEmployeeIds
     : activeRoute?.assignedEmployeeId ? [activeRoute.assignedEmployeeId] : [];
-  const activeRouteTeam = db.employees.filter((e) => activeRouteEmpIds.includes(e.id));
-  const assignedEmployee = activeRouteTeam[0] || db.employees.find((e) => e.id === activeRoute?.assignedEmployeeId);
+  const activeRouteTeam = db.employees.filter((e) => activeRouteEmpIds.includes(e.id) && !e.isDeleted && e.status !== 'inactive' && e.active !== false);
+  const assignedEmployee = activeRouteTeam[0] || db.employees.find((e) => e.id === activeRoute?.assignedEmployeeId && !e.isDeleted && e.status !== 'inactive' && e.active !== false);
 
   // Ordered shops in route
   const routeShops: Shop[] = (activeRoute?.orderedShopIds || [])
@@ -811,7 +811,9 @@ export const AdminRoutesCalendar: React.FC = () => {
                 Select multiple agents to share the route workload
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px' }}>
-                {db.employees.map((emp) => {
+                {db.employees
+                  .filter((emp) => !emp.isDeleted && emp.status !== 'inactive' && emp.active !== false)
+                  .map((emp) => {
                   const isSelected = customAssignedEmpIds.includes(emp.id);
                   return (
                     <button
@@ -1080,9 +1082,11 @@ export const AdminRoutesCalendar: React.FC = () => {
               onChange={(e) => setAssignEmpId(e.target.value)}
               style={{ width: '100%', marginTop: '4px' }}
             >
-              {db.employees.map((e) => (
-                <option key={e.id} value={e.id}>{e.name} ({e.employeeCode})</option>
-              ))}
+              {db.employees
+                .filter((e) => !e.isDeleted && e.status !== 'inactive' && e.active !== false)
+                .map((e) => (
+                  <option key={e.id} value={e.id}>{e.name} ({e.employeeCode})</option>
+                ))}
             </select>
           </div>
         </form>

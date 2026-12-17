@@ -12,7 +12,8 @@ import {
   AlertTriangle,
   Truck,
   CreditCard,
-  ChevronRight
+  ChevronRight,
+  Search
 } from 'lucide-react';
 import { StorageService } from '../../services/storage';
 import { Employee, Route, Shop } from '../../types';
@@ -44,17 +45,7 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
   });
 
   // Filter routes: Staff only sees their assigned routes (or routes with assigned shops); Admin sees all active routes
-  const isStaff = currentUser.role !== 'super_admin' && currentUser.role !== 'admin';
-  const availableRoutes = db.routes.filter((r) => {
-    if (r.isDeleted || r.active === false) return false;
-    if (!isStaff) return true;
-    return (
-      (Array.isArray(currentUser.assignedRouteIds) && currentUser.assignedRouteIds.includes(r.id)) ||
-      (Array.isArray(r.assignedEmployeeIds) && r.assignedEmployeeIds.includes(currentUser.id)) ||
-      r.assignedEmployeeId === currentUser.id ||
-      (Array.isArray(currentUser.assignedShopIds) && currentUser.assignedShopIds.some(sid => db.shops.find(s => s.id === sid)?.routeId === r.id))
-    );
-  });
+  const availableRoutes = StorageService.getAccessibleRoutesForUser(currentUser, db);
 
   // Daily Route Auto-Rotation: every day automatically change route according to current day of the week
   const todayDayOfWeek = new Date().getDay(); // 0=Sun, 1=Mon, ..., 6=Sat
@@ -120,24 +111,13 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
 
   // Multi-agent workload filter
   const [workloadFilter, setWorkloadFilter] = useState<'my' | 'all'>('my');
+  const [homeShopSearch, setHomeShopSearch] = useState('');
 
-  // Calculate metrics (Staff assigned specific shops across different routes)
-  const userHasCustomShops = isStaff && Array.isArray(currentUser.assignedShopIds) && currentUser.assignedShopIds.length > 0;
-
+  // Calculate accessible shops on the active route (supports complete assigned routes + specific assigned shops)
   const routeShopIds = currentRoute?.orderedShopIds || [];
-  const allRouteShops = db.shops.filter((s) => {
-    if (s.isDeleted || s.status === 'inactive' || s.active === false) return false;
-    if (isStaff) {
-      // If staff has specific custom shops assigned across routes, ONLY those shops are visible!
-      if (userHasCustomShops) {
-        return currentUser.assignedShopIds!.includes(s.id);
-      }
-      const isRouteAssigned = Array.isArray(currentUser.assignedRouteIds) && currentUser.assignedRouteIds.includes(s.routeId);
-      const isEmpDirect = s.assignedEmployeeId === currentUser.id || (Array.isArray(s.assignedEmployeeIds) && s.assignedEmployeeIds.includes(currentUser.id));
-      if (!isRouteAssigned && !isEmpDirect) return false;
-    }
-    return routeShopIds.includes(s.id);
-  });
+  const allRouteShops = currentRoute
+    ? StorageService.getAccessibleShopsForUser(currentUser, db, currentRoute.id)
+    : [];
 
   const myAssignedShops = allRouteShops.filter((s) => s.assignedEmployeeId === currentUser.id || currentUser.assignedShopIds?.includes(s.id));
   const hasMultiAgent = allRouteShops.some((s) => s.assignedEmployeeId);
@@ -370,6 +350,90 @@ export const MobileHome: React.FC<MobileHomeProps> = ({
 
       {/* Main Body */}
       <div className="mobile-body-scroll">
+        {/* Scoped Staff Shop Search (Searches ONLY this staff member's accessible branch shops) */}
+        <div style={{ marginBottom: '12px' }}>
+          <div style={{ position: 'relative' }}>
+            <Search
+              size={15}
+              color="var(--text-secondary)"
+              style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)' }}
+            />
+            <input
+              type="text"
+              placeholder="Search my shops by shop name, owner name, village..."
+              value={homeShopSearch}
+              onChange={(e) => setHomeShopSearch(e.target.value)}
+              style={{ width: '100%', paddingLeft: '34px', height: '38px', fontSize: '13px', background: '#FFF' }}
+            />
+          </div>
+
+          {homeShopSearch.trim() !== '' && (() => {
+            const q = homeShopSearch.trim().toLowerCase();
+            const accessibleForSearch = StorageService.getAccessibleShopsForUser(currentUser, db);
+            const matched = accessibleForSearch.filter(
+              (s) =>
+                s.name.toLowerCase().includes(q) ||
+                s.ownerName.toLowerCase().includes(q) ||
+                s.shopCode.toLowerCase().includes(q) ||
+                (s.village || '').toLowerCase().includes(q) ||
+                (s.mandal || '').toLowerCase().includes(q) ||
+                (s.district || '').toLowerCase().includes(q)
+            );
+            return (
+              <div
+                style={{
+                  marginTop: '6px',
+                  background: '#FFF',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-md)',
+                  padding: '8px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                  maxHeight: '220px',
+                  overflowY: 'auto',
+                  boxShadow: 'var(--shadow-sm)'
+                }}
+              >
+                {matched.length === 0 ? (
+                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', padding: '6px' }}>
+                    No assigned shops matched "{homeShopSearch}".
+                  </div>
+                ) : (
+                  matched.map((s) => {
+                    const r = db.routes.find((rt) => rt.id === s.routeId);
+                    return (
+                      <div
+                        key={s.id}
+                        onClick={() => onGoToShop(s.id)}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: '6px',
+                          background: '#FAFDFB',
+                          border: '1px solid var(--border-light)',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center'
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--primary)' }}>{s.name}</div>
+                          <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+                            Owner: {s.ownerName} • {r?.name || 'Route'}
+                            {s.village ? ` • ${s.village}` : ''}
+                          </div>
+                        </div>
+                        <ChevronRight size={16} color="var(--text-secondary)" />
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            );
+          })()}
+        </div>
+
         {/* Simple Route Selection Dropdown at Top */}
         <div
           style={{

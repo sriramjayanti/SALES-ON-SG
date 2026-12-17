@@ -28,8 +28,11 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
   onOrderSaved
 }) => {
   const db = StorageService.getDb();
+  const currentUser = StorageService.getCurrentUser();
+  const canEditBillPrice = currentUser.role === 'super_admin' || currentUser.role === 'admin';
   const [discountPercent, setDiscountPercent] = useState<number>(0);
   const [notes, setNotes] = useState<string>('');
+  const [customPrices, setCustomPrices] = useState<{ [productId: string]: string }>({});
 
   // Unified Payment Tracking State (Cash & UPI in one section; at least one method compulsory)
   const [cashInput, setCashInput] = useState<string>('');
@@ -45,14 +48,17 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
     year: 'numeric'
   }) + ', ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-  // Resolve items
+  // Resolve items (Admin/SuperAdmin can override unit price on the bill)
   const items = Object.entries(cart).map(([productId, qty]) => {
     const product = db.products.find((p) => p.id === productId)!;
-    const lineTotal = product.sellPrice * qty;
+    const rawOverride = canEditBillPrice ? customPrices[productId] : undefined;
+    const parsedOverride = rawOverride !== undefined && rawOverride.trim() !== '' ? parseFloat(rawOverride) : NaN;
+    const effectivePrice = !isNaN(parsedOverride) && parsedOverride >= 0 ? parsedOverride : product.sellPrice;
+    const lineTotal = effectivePrice * qty;
     return {
       product,
       qty,
-      price: product.sellPrice,
+      price: effectivePrice,
       amount: lineTotal
     };
   });
@@ -110,7 +116,11 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
     const newOrder = StorageService.finalizeOrder({
       shopId: shop.id,
       routeId: shop.routeId,
-      items: items.map((i) => ({ product: i.product, qty: i.qty })),
+      items: items.map((i) => ({
+        product: i.product,
+        qty: i.qty,
+        unitPrice: canEditBillPrice ? i.price : undefined
+      })),
       notes,
       amountPaid,
       cashAmount,
@@ -244,10 +254,41 @@ export const MobileBillPreview: React.FC<MobileBillPreviewProps> = ({
                       </div>
                     </td>
                     <td style={{ padding: '12px 8px', textAlign: 'center', fontWeight: 600, color: isOverstock ? '#DC2626' : 'inherit' }}>
-                      {item.qty}
+                      <div>{item.qty}</div>
+                      {item.product.piecesPerCase && item.product.piecesPerCase > 1 && (
+                        <div style={{ fontSize: '10px', color: '#1D4ED8', fontWeight: 600 }}>
+                          ({StorageService.formatCasesAndPieces(item.qty, item.product.piecesPerCase)})
+                        </div>
+                      )}
                     </td>
                     <td style={{ padding: '12px 8px', textAlign: 'right', color: 'var(--text-secondary)' }}>
-                      ₹{item.price}
+                      {canEditBillPrice ? (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', justifyContent: 'flex-end' }}>
+                          <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--primary)' }}>₹</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={customPrices[item.product.id] !== undefined ? customPrices[item.product.id] : item.price}
+                            onChange={(e) =>
+                              setCustomPrices((prev) => ({ ...prev, [item.product.id]: e.target.value }))
+                            }
+                            style={{
+                              width: '66px',
+                              padding: '4px 6px',
+                              fontSize: '12.5px',
+                              fontWeight: 700,
+                              textAlign: 'right',
+                              border: '1.5px solid var(--primary)',
+                              borderRadius: '4px',
+                              color: 'var(--primary)'
+                            }}
+                            title="Admin / Super Admin: Edit item price on bill"
+                          />
+                        </div>
+                      ) : (
+                        <>₹{item.price}</>
+                      )}
                     </td>
                     <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 700, color: 'var(--text-primary)' }}>
                       ₹{item.amount}

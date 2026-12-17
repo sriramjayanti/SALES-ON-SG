@@ -11,7 +11,8 @@ import {
   FileText,
   Truck,
   CreditCard,
-  AlertTriangle
+  AlertTriangle,
+  Search
 } from 'lucide-react';
 import { StorageService } from '../../services/storage';
 import { Employee, Order, AuditLog } from '../../types';
@@ -29,6 +30,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 }) => {
   const db = StorageService.getDb();
   const [, setTick] = useState(0);
+  const [dashSearch, setDashSearch] = useState('');
 
   // Live real-time subscription for automatic bill arrival from staff logins
   useEffect(() => {
@@ -57,7 +59,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   );
 
   const totalShopsCount = db.shops.length;
-  const activeEmployeesCount = db.employees.filter((e) => e.status === 'active').length;
+  const activeEmployeesCount = db.employees.filter((e) => !e.isDeleted && e.status === 'active' && e.active !== false).length;
 
   // Low Stock & Inventory KPI
   const lowStockProducts = db.products.filter(
@@ -157,6 +159,142 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   return (
     <div>
+      {/* Global Dashboard Search (Shop Name, Owner Name, Village, Order #) */}
+      <div
+        style={{
+          background: '#FFF',
+          border: '1px solid var(--border)',
+          borderRadius: 'var(--radius-md)',
+          padding: '12px 16px',
+          marginBottom: '16px',
+          boxShadow: 'var(--shadow-sm)'
+        }}
+      >
+        <div style={{ position: 'relative' }}>
+          <Search
+            size={16}
+            color="var(--text-secondary)"
+            style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }}
+          />
+          <input
+            type="text"
+            placeholder="Search by Shop Name, Owner Name, Village, Mandal, Order #, or Staff..."
+            value={dashSearch}
+            onChange={(e) => setDashSearch(e.target.value)}
+            style={{ width: '100%', paddingLeft: '36px', height: '38px', fontSize: '13.5px' }}
+          />
+        </div>
+
+        {dashSearch.trim() !== '' && (() => {
+          const q = dashSearch.trim().toLowerCase();
+          const matchedShops = db.shops
+            .filter((s) => !s.isDeleted && s.status !== 'inactive' && s.active !== false)
+            .filter(
+              (s) =>
+                s.name.toLowerCase().includes(q) ||
+                s.ownerName.toLowerCase().includes(q) ||
+                s.shopCode.toLowerCase().includes(q) ||
+                s.phone.includes(dashSearch.trim()) ||
+                (s.village || '').toLowerCase().includes(q) ||
+                (s.mandal || '').toLowerCase().includes(q) ||
+                (s.district || '').toLowerCase().includes(q)
+            )
+            .slice(0, 6);
+
+          const matchedOrders = db.orders
+            .filter((o) => !o.isDeleted)
+            .filter(
+              (o) =>
+                o.orderNo.toLowerCase().includes(q) ||
+                o.shopNameSnapshot.toLowerCase().includes(q) ||
+                o.employeeNameSnapshot.toLowerCase().includes(q)
+            )
+            .slice(0, 5);
+
+          return (
+            <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {matchedShops.length === 0 && matchedOrders.length === 0 ? (
+                <div style={{ fontSize: '12.5px', color: 'var(--text-secondary)', padding: '6px 4px' }}>
+                  No shops or orders matched "{dashSearch}".
+                </div>
+              ) : (
+                <>
+                  {matchedShops.length > 0 && (
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '6px' }}>
+                        Matching Shops ({matchedShops.length})
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '8px' }}>
+                        {matchedShops.map((s) => {
+                          const r = db.routes.find((rt) => rt.id === s.routeId);
+                          const due = db.orders
+                            .filter((o) => o.shopId === s.id && o.status === 'completed' && !o.isDeleted)
+                            .reduce((sum, o) => sum + Math.max(0, o.grandTotal - (o.amountPaid || 0)), 0);
+                          return (
+                            <div
+                              key={s.id}
+                              onClick={() => onNavigateTab('shops')}
+                              style={{
+                                padding: '8px 10px',
+                                borderRadius: '6px',
+                                border: '1px solid var(--border)',
+                                background: '#FAFDFB',
+                                cursor: 'pointer',
+                                fontSize: '12px'
+                              }}
+                            >
+                              <div style={{ fontWeight: 700, color: 'var(--primary)' }}>{s.name}</div>
+                              <div style={{ color: 'var(--text-secondary)', fontSize: '11px' }}>
+                                Owner: {s.ownerName} • {s.phone}
+                              </div>
+                              <div style={{ color: 'var(--text-secondary)', fontSize: '11px', marginTop: '2px' }}>
+                                {r?.name || 'No Route'} • Due: <strong style={{ color: due > 0 ? '#DC2626' : '#047857' }}>₹{due.toLocaleString()}</strong>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {matchedOrders.length > 0 && (
+                    <div>
+                      <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '6px' }}>
+                        Matching Orders ({matchedOrders.length})
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {matchedOrders.map((o) => (
+                          <div
+                            key={o.id}
+                            onClick={() => onViewInvoice(o)}
+                            style={{
+                              padding: '7px 10px',
+                              borderRadius: '6px',
+                              border: '1px solid var(--border)',
+                              background: '#FFF',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              fontSize: '12px'
+                            }}
+                          >
+                            <span>
+                              <strong>{o.orderNo}</strong> — {o.shopNameSnapshot} ({o.employeeNameSnapshot})
+                            </span>
+                            <strong style={{ color: 'var(--primary)' }}>₹{o.grandTotal.toLocaleString()}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })()}
+      </div>
+
       {/* 2-per-line KPI Grid (Side by Side) */}
       <div className="kpi-grid">
         {/* KPI 1: Total Orders */}

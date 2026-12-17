@@ -74,6 +74,7 @@ export interface Product {
   lowStockThreshold?: number; // Optional low stock threshold (defaults to 15)
   netAmount?: number; // Cost / Net purchase price (visible to admin only for P&L analysis)
   staffMargin?: number; // Per-unit staff margin amount in ₹ (e.g. 0.50, 1, 3)
+  piecesPerCase?: number; // Number of loose pieces per case (set by Admin)
   sellPrice: number;
   mrp: number;
   taxRate: number;
@@ -95,6 +96,8 @@ export interface Route {
   isDeleted?: boolean;
   assignedEmployeeId?: string; // Primary / Legacy single rep
   assignedEmployeeIds?: string[]; // Multiple agents handling this route
+  parentRouteId?: string; // Parent day route ID if this is a staff branch (e.g. "Monday (Ravi)")
+  branchEmployeeId?: string; // Specific staff member who owns this branch
 }
 
 export interface Shop {
@@ -105,6 +108,9 @@ export interface Shop {
   phone: string;
   alternatePhone?: string;
   address: string;
+  village?: string;
+  mandal?: string;
+  district?: string;
   locality?: string;
   city: string;
   state: string;
@@ -147,6 +153,9 @@ export interface OrderItemSnapshot {
   productName: string;
   unit: string;
   qty: number;
+  piecesPerCase?: number;
+  casesQty?: number;
+  looseQty?: number;
   unitPrice: number;
   netAmount?: number; // Snapshot of Admin net cost price at order time (never exposed to staff UI)
   staffMargin?: number; // Snapshot of per-unit staff margin at order time

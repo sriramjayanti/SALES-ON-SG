@@ -22,7 +22,7 @@ import { Employee, UserRole, UserPermissions } from '../../types';
 import { Modal } from '../../components/Modal';
 import { ConfirmDeleteModal } from '../../components/ConfirmDeleteModal';
 
-export const AdminEmployees: React.FC = () => {
+export const AdminEmployees: React.FC<{ onViewStaffReport?: (empId: string) => void }> = ({ onViewStaffReport }) => {
   const db = StorageService.getDb();
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
@@ -85,7 +85,7 @@ export const AdminEmployees: React.FC = () => {
     setShowPassword(false);
     setRole('sales_employee');
     setStatus('active');
-    setAssignedRouteIds(db.routes[0]?.id ? [db.routes[0].id] : []);
+    setAssignedRouteIds([]);
     setAssignedShopIds([]);
     setShopRouteFilter('all');
     setShopSearch('');
@@ -120,7 +120,16 @@ export const AdminEmployees: React.FC = () => {
     setShowPassword(false);
     setRole(emp.role);
     setStatus(emp.status);
-    setAssignedRouteIds(emp.assignedRouteIds || []);
+    // Resolve any branch route IDs back to their parent day route for easy editing
+    const resolvedRouteIds = Array.from(
+      new Set(
+        (emp.assignedRouteIds || []).map((rid) => {
+          const rObj = db.routes.find((r) => r.id === rid);
+          return rObj?.branchEmployeeId === emp.id && rObj.parentRouteId ? rObj.parentRouteId : rid;
+        })
+      )
+    );
+    setAssignedRouteIds(resolvedRouteIds);
     setAssignedShopIds(emp.assignedShopIds || []);
     setShopRouteFilter('all');
     setShopSearch('');
@@ -454,6 +463,30 @@ export const AdminEmployees: React.FC = () => {
                     >
                       <Edit2 size={12} /> Edit Profile
                     </button>
+
+                    {emp.role !== 'super_admin' && emp.role !== 'admin' && onViewStaffReport && (
+                      <button
+                        onClick={() => onViewStaffReport(emp.id)}
+                        style={{
+                          minWidth: '92px',
+                          padding: '5px 12px',
+                          borderRadius: '6px',
+                          background: '#EFF6FF',
+                          color: '#1D4ED8',
+                          border: '1px solid #BFDBFE',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '4px',
+                          fontSize: '11.5px',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                        title="View Individual Staff Sales, Products & Route Report"
+                      >
+                        📊 Report
+                      </button>
+                    )}
 
                     {emp.id !== 'emp_admin' && (
                       isEmpDeleted ? (
@@ -802,8 +835,6 @@ export const AdminEmployees: React.FC = () => {
                     .filter(s => shopRouteFilter === 'all' || s.routeId === shopRouteFilter)
                     .map(s => s.id);
                   setAssignedShopIds(prev => Array.from(new Set([...prev, ...matchingShopIds])));
-                  const routesToAdd = Array.from(new Set(db.shops.filter(s => matchingShopIds.includes(s.id)).map(s => s.routeId)));
-                  setAssignedRouteIds(prev => Array.from(new Set([...prev, ...routesToAdd])));
                 }}
                 style={{ fontSize: '11px', fontWeight: 600, padding: '3px 8px', background: '#F0FDF4', color: '#166534', border: '1px solid #BBF7D0', borderRadius: '4px', cursor: 'pointer' }}
               >
@@ -850,9 +881,6 @@ export const AdminEmployees: React.FC = () => {
                             setAssignedShopIds(prev => prev.filter(id => id !== shop.id));
                           } else {
                             setAssignedShopIds(prev => [...prev, shop.id]);
-                            if (!assignedRouteIds.includes(shop.routeId)) {
-                              setAssignedRouteIds(prev => [...prev, shop.routeId]);
-                            }
                           }
                         }}
                         style={{ marginTop: '2px' }}
@@ -871,36 +899,49 @@ export const AdminEmployees: React.FC = () => {
             </div>
           </div>
 
-          <div>
-            <label style={{ fontSize: '12.5px', fontWeight: 600 }}>Assigned Routes</label>
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '6px' }}>
-              {db.routes.map((r) => {
-                const isAssigned = assignedRouteIds.includes(r.id);
-                return (
-                  <button
-                    key={r.id}
-                    type="button"
-                    onClick={() => {
-                      if (isAssigned) {
-                        setAssignedRouteIds(assignedRouteIds.filter((id) => id !== r.id));
-                      } else {
-                        setAssignedRouteIds([...assignedRouteIds, r.id]);
-                      }
-                    }}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: 'var(--radius-sm)',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      background: isAssigned ? 'var(--primary)' : 'var(--bg-main)',
-                      color: isAssigned ? '#FFF' : 'var(--text-secondary)',
-                      border: '1px solid var(--border)'
-                    }}
-                  >
-                    {r.name}
-                  </button>
-                );
-              })}
+          <div style={{ background: '#FAFDFB', padding: '14px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+              <label style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                Assign Individual / Complete Routes
+              </label>
+              <span style={{ fontSize: '11px', fontWeight: 700, background: 'var(--primary-light)', color: 'var(--primary)', padding: '2px 8px', borderRadius: '12px' }}>
+                {assignedRouteIds.length} Complete Route{assignedRouteIds.length === 1 ? '' : 's'}
+              </span>
+            </div>
+            <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginBottom: '8px' }}>
+              Selecting a route creates an isolated branch <strong>Route (Staff Name)</strong> for this staff member. Branch shops never mix with other staff branches.
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {db.routes
+                .filter(r => !r.isDeleted && r.active !== false && !r.branchEmployeeId)
+                .map((r) => {
+                  const isAssigned = assignedRouteIds.includes(r.id);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => {
+                        if (isAssigned) {
+                          setAssignedRouteIds(assignedRouteIds.filter((id) => id !== r.id));
+                        } else {
+                          setAssignedRouteIds([...assignedRouteIds, r.id]);
+                        }
+                      }}
+                      style={{
+                        padding: '5px 11px',
+                        borderRadius: 'var(--radius-sm)',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        background: isAssigned ? 'var(--primary)' : '#FFF',
+                        color: isAssigned ? '#FFF' : 'var(--text-secondary)',
+                        border: isAssigned ? '1px solid var(--primary)' : '1px solid var(--border)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {isAssigned ? `✓ ${r.name}${name.trim() ? ` (${name.trim()})` : ''}` : `${r.name} (${r.code})`}
+                    </button>
+                  );
+                })}
             </div>
           </div>
 

@@ -441,6 +441,7 @@ export const StorageService = {
       lowStockThreshold: Number(productData.lowStockThreshold) > 0 ? Number(productData.lowStockThreshold) : 15,
       netAmount: productData.netAmount !== undefined ? Number(productData.netAmount) : undefined,
       staffMargin: productData.staffMargin !== undefined ? Number(productData.staffMargin) : undefined,
+      piecesPerCase: productData.piecesPerCase !== undefined && Number(productData.piecesPerCase) > 0 ? Number(productData.piecesPerCase) : undefined,
       id: `prod_${Date.now()}`,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
@@ -467,6 +468,7 @@ export const StorageService = {
         lowStockThreshold: updates.lowStockThreshold !== undefined ? Number(updates.lowStockThreshold) : (old.lowStockThreshold || 15),
         netAmount: updates.netAmount !== undefined ? Number(updates.netAmount) : old.netAmount,
         staffMargin: updates.staffMargin !== undefined ? Number(updates.staffMargin) : old.staffMargin,
+        piecesPerCase: updates.piecesPerCase !== undefined ? (Number(updates.piecesPerCase) > 0 ? Number(updates.piecesPerCase) : undefined) : old.piecesPerCase,
         updatedAt: new Date().toISOString()
       };
       this.saveDb(db);
@@ -600,6 +602,19 @@ export const StorageService = {
       if (route && !route.orderedShopIds.includes(newShop.id)) {
         route.orderedShopIds.push(newShop.id);
         FirestoreSync.saveDocument('routes', route.id, route);
+      }
+    }
+
+    // If created by a staff member who uses specific shop assignments, include this new shop for them
+    if (user.role !== 'super_admin' && user.role !== 'admin') {
+      const empIdx = db.employees.findIndex(e => e.id === user.id);
+      if (empIdx !== -1) {
+        const emp = db.employees[empIdx];
+        if (!emp.assignedShopIds) emp.assignedShopIds = [];
+        if (!emp.assignedShopIds.includes(newShop.id)) {
+          emp.assignedShopIds.push(newShop.id);
+          FirestoreSync.saveDocument('employees', emp.id, emp);
+        }
       }
     }
 
@@ -831,9 +846,8 @@ export const StorageService = {
       joinedAt: new Date().toISOString().split('T')[0]
     };
 
-    // Auto-link assigned shops across different routes
+    // Auto-link assigned shops (keep complete assignedRouteIds separate from specific assignedShopIds)
     if (Array.isArray(newEmp.assignedShopIds) && newEmp.assignedShopIds.length > 0) {
-      if (!newEmp.assignedRouteIds) newEmp.assignedRouteIds = [];
       newEmp.assignedShopIds.forEach(shopId => {
         const shop = db.shops.find(s => s.id === shopId);
         if (shop) {
@@ -841,15 +855,18 @@ export const StorageService = {
           if (!shop.assignedEmployeeIds.includes(newEmp.id)) {
             shop.assignedEmployeeIds.push(newEmp.id);
           }
-          if (!newEmp.assignedRouteIds.includes(shop.routeId)) {
-            newEmp.assignedRouteIds.push(shop.routeId);
-          }
           FirestoreSync.saveDocument('shops', shop.id, shop);
         }
       });
     }
 
     db.employees.push(newEmp);
+
+    // Auto-create isolated branch routes for each route assigned to this staff member
+    if (newEmp.role !== 'super_admin' && newEmp.role !== 'admin') {
+      newEmp.assignedRouteIds = this.syncEmployeeBranchRoutes(db, newEmp, newEmp.assignedRouteIds || []);
+    }
+
     this.saveDb(db);
     FirestoreSync.saveDocument('employees', newEmp.id, newEmp);
     this.logAction('ADD_EMPLOYEE', 'employees', newEmp.id, `Added employee ${newEmp.name} (${newEmp.role})`);
@@ -872,18 +889,22 @@ export const StorageService = {
         }
       }
 
-      // Auto-link assigned shops across different routes
+      // Sync shop.assignedEmployeeIds cleanly (keep complete assignedRouteIds independent)
       if (Array.isArray(mergedUpdates.assignedShopIds)) {
-        if (!mergedUpdates.assignedRouteIds) mergedUpdates.assignedRouteIds = [...(old.assignedRouteIds || [])];
-        mergedUpdates.assignedShopIds.forEach(shopId => {
-          const shop = db.shops.find(s => s.id === shopId);
-          if (shop) {
+        const nextSet = new Set(mergedUpdates.assignedShopIds);
+        const prevSet = new Set(old.assignedShopIds || []);
+
+        db.shops.forEach(shop => {
+          const wasAssigned = prevSet.has(shop.id);
+          const isNowAssigned = nextSet.has(shop.id);
+          if (isNowAssigned && (!shop.assignedEmployeeIds || !shop.assignedEmployeeIds.includes(id))) {
             if (!shop.assignedEmployeeIds) shop.assignedEmployeeIds = [];
-            if (!shop.assignedEmployeeIds.includes(id)) {
-              shop.assignedEmployeeIds.push(id);
-            }
-            if (!mergedUpdates.assignedRouteIds!.includes(shop.routeId)) {
-              mergedUpdates.assignedRouteIds!.push(shop.routeId);
+            shop.assignedEmployeeIds.push(id);
+            FirestoreSync.saveDocument('shops', shop.id, shop);
+          } else if (wasAssigned && !isNowAssigned && Array.isArray(shop.assignedEmployeeIds)) {
+            shop.assignedEmployeeIds = shop.assignedEmployeeIds.filter(eid => eid !== id);
+            if (shop.assignedEmployeeId === id) {
+              shop.assignedEmployeeId = shop.assignedEmployeeIds[0];
             }
             FirestoreSync.saveDocument('shops', shop.id, shop);
           }
@@ -891,6 +912,13 @@ export const StorageService = {
       }
 
       db.employees[index] = { ...old, ...mergedUpdates };
+
+      // Sync isolated branch routes for this staff member when routes or name change
+      const updatedEmp = db.employees[index];
+      if (updatedEmp.role !== 'super_admin' && updatedEmp.role !== 'admin' && mergedUpdates.assignedRouteIds !== undefined) {
+        updatedEmp.assignedRouteIds = this.syncEmployeeBranchRoutes(db, updatedEmp, mergedUpdates.assignedRouteIds);
+      }
+
       this.saveDb(db);
       FirestoreSync.saveDocument('employees', id, db.employees[index]);
       if (isPermChanged) {
@@ -992,7 +1020,7 @@ export const StorageService = {
   finalizeOrder(orderData: {
     shopId: string;
     routeId: string;
-    items: { product: Product; qty: number }[];
+    items: { product: Product; qty: number; unitPrice?: number }[];
     notes?: string;
     amountPaid?: number;
     paymentMethod?: 'cash' | 'upi' | 'credit' | 'cheque' | 'split';
@@ -1003,16 +1031,24 @@ export const StorageService = {
   }): Order {
     const db = this.getDb();
     const user = this.getCurrentUser();
+    const isAdminOrSuper = user.role === 'super_admin' || user.role === 'admin';
     const shop = db.shops.find(s => s.id === orderData.shopId)!;
     const route = db.routes.find(r => r.id === orderData.routeId);
     const dateStr = new Date().toISOString().split('T')[0];
 
     // Build immutable item snapshots
     let subtotal = 0;
-    const snapshots: OrderItemSnapshot[] = orderData.items.map(({ product, qty }) => {
-      // Re-read current authoritative price from database
+    const snapshots: OrderItemSnapshot[] = orderData.items.map(({ product, qty, unitPrice }) => {
+      // Re-read current authoritative price from database; only Admin/SuperAdmin can override on bill
       const liveProduct = db.products.find(p => p.id === product.id) || product;
-      const lineTotal = liveProduct.sellPrice * qty;
+      const effectivePrice =
+        isAdminOrSuper && unitPrice !== undefined && !isNaN(unitPrice) && unitPrice >= 0
+          ? unitPrice
+          : liveProduct.sellPrice;
+      const ppc = liveProduct.piecesPerCase && liveProduct.piecesPerCase > 1 ? liveProduct.piecesPerCase : 1;
+      const casesQty = ppc > 1 ? Math.floor(qty / ppc) : 0;
+      const looseQty = ppc > 1 ? qty % ppc : qty;
+      const lineTotal = effectivePrice * qty;
       subtotal += lineTotal;
       return {
         productId: liveProduct.id,
@@ -1020,7 +1056,10 @@ export const StorageService = {
         productName: liveProduct.name,
         unit: liveProduct.unit,
         qty,
-        unitPrice: liveProduct.sellPrice,
+        piecesPerCase: ppc > 1 ? ppc : undefined,
+        casesQty,
+        looseQty,
+        unitPrice: effectivePrice,
         netAmount: liveProduct.netAmount,
         staffMargin: liveProduct.staffMargin,
         discountPercent: 0,
@@ -1370,6 +1409,160 @@ export const StorageService = {
       o.invoiceNo.toLowerCase() === clean ||
       o.invoiceNo.toLowerCase() === noHash
     );
+  },
+
+  // BRANCH ROUTE SYNC HELPER: Creates/updates isolated "<Day Route> (<Staff Name>)" branches
+  syncEmployeeBranchRoutes(db: AppDatabase, emp: Employee, selectedRouteIds: string[]): string[] {
+    const resultingRouteIds: string[] = [];
+
+    selectedRouteIds.forEach((rid) => {
+      const routeObj = db.routes.find((r) => r.id === rid && !r.isDeleted);
+      if (!routeObj) return;
+
+      // If Admin picked a branch already owned by this staff member, keep it active & sync name
+      if (routeObj.branchEmployeeId === emp.id) {
+        const parent = routeObj.parentRouteId ? db.routes.find((p) => p.id === routeObj.parentRouteId) : null;
+        if (parent) {
+          routeObj.name = `${parent.name} (${emp.name})`;
+          routeObj.defaultWeekdays = [...(parent.defaultWeekdays || [])];
+        }
+        routeObj.active = true;
+        routeObj.isDeleted = false;
+        resultingRouteIds.push(routeObj.id);
+        FirestoreSync.saveDocument('routes', routeObj.id, routeObj);
+        return;
+      }
+
+      // Skip if this is another staff member's private branch
+      if (routeObj.branchEmployeeId && routeObj.branchEmployeeId !== emp.id) {
+        return;
+      }
+
+      // Create or reactivate this staff member's branch under the selected Day Route
+      const branchId = `route_branch_${routeObj.id}_${emp.id}`;
+      let branch = db.routes.find((r) => r.id === branchId || (r.parentRouteId === routeObj.id && r.branchEmployeeId === emp.id));
+      if (!branch) {
+        branch = {
+          id: branchId,
+          code: `${routeObj.code}-${emp.employeeCode || emp.id.slice(-4)}`,
+          name: `${routeObj.name} (${emp.name})`,
+          area: routeObj.area || '',
+          orderedShopIds: [], // Starts empty: staff and admin add shops into this branch
+          defaultWeekdays: [...(routeObj.defaultWeekdays || [])],
+          active: true,
+          isDeleted: false,
+          assignedEmployeeId: emp.id,
+          assignedEmployeeIds: [emp.id],
+          parentRouteId: routeObj.id,
+          branchEmployeeId: emp.id
+        };
+        db.routes.push(branch);
+      } else {
+        branch.name = `${routeObj.name} (${emp.name})`;
+        branch.area = routeObj.area || branch.area;
+        branch.defaultWeekdays = [...(routeObj.defaultWeekdays || [])];
+        branch.active = true;
+        branch.isDeleted = false;
+      }
+      resultingRouteIds.push(branch.id);
+      FirestoreSync.saveDocument('routes', branch.id, branch);
+    });
+
+    // Deactivate any old branches owned by this employee that were unchecked
+    db.routes.forEach((r) => {
+      if (r.branchEmployeeId === emp.id && !resultingRouteIds.includes(r.id)) {
+        r.active = false;
+        FirestoreSync.saveDocument('routes', r.id, r);
+      }
+    });
+
+    return resultingRouteIds;
+  },
+
+  // FORMAT CASES & LOOSE PIECES HELPER
+  formatCasesAndPieces(totalQty: number, piecesPerCase?: number): string {
+    if (!piecesPerCase || piecesPerCase <= 1) {
+      return `${totalQty} pcs`;
+    }
+    const cases = Math.floor(totalQty / piecesPerCase);
+    const loose = totalQty % piecesPerCase;
+    if (cases > 0 && loose > 0) {
+      return `${cases} Case${cases > 1 ? 's' : ''} & ${loose} Piece${loose > 1 ? 's' : ''}`;
+    }
+    if (cases > 0) {
+      return `${cases} Case${cases > 1 ? 's' : ''}`;
+    }
+    return `${loose} Piece${loose !== 1 ? 's' : ''}`;
+  },
+
+  // ACCESS SCOPING HELPERS (Shared across MobileHome, MobileRoute, MobileShopsList)
+  getAccessibleRoutesForUser(user: Employee, db: AppDatabase): Route[] {
+    const activeRoutes = db.routes.filter(r => !r.isDeleted && r.active !== false);
+    if (user.role === 'super_admin' || user.role === 'admin') {
+      return activeRoutes;
+    }
+    const myBranchParentIds = new Set(
+      activeRoutes.filter(r => r.branchEmployeeId === user.id && r.parentRouteId).map(r => r.parentRouteId!)
+    );
+    const specificShopRouteIds = new Set(
+      (user.assignedShopIds || [])
+        .map(sid => db.shops.find(s => s.id === sid && !s.isDeleted && s.status !== 'inactive' && s.active !== false)?.routeId)
+        .filter(Boolean) as string[]
+    );
+    return activeRoutes.filter(r => {
+      // Never show another staff member's private branch
+      if (r.branchEmployeeId && r.branchEmployeeId !== user.id) return false;
+      // If user has a dedicated branch for a parent route, prefer showing the branch only
+      if (!r.branchEmployeeId && myBranchParentIds.has(r.id)) return false;
+      return (
+        r.branchEmployeeId === user.id ||
+        (Array.isArray(user.assignedRouteIds) && user.assignedRouteIds.includes(r.id)) ||
+        (Array.isArray(r.assignedEmployeeIds) && r.assignedEmployeeIds.includes(user.id)) ||
+        r.assignedEmployeeId === user.id ||
+        specificShopRouteIds.has(r.id)
+      );
+    });
+  },
+
+  getAccessibleShopsForUser(user: Employee, db: AppDatabase, routeId?: string): Shop[] {
+    const activeShops = db.shops.filter(
+      s => !s.isDeleted && s.status !== 'inactive' && s.active !== false && (!routeId || s.routeId === routeId)
+    );
+    if (user.role === 'super_admin' || user.role === 'admin') {
+      return activeShops;
+    }
+    const myBranchRoutes = db.routes.filter(r => r.branchEmployeeId === user.id && !r.isDeleted && r.active !== false);
+    const myBranchParentIds = new Set(myBranchRoutes.map(r => r.parentRouteId).filter(Boolean) as string[]);
+    const otherBranchIds = new Set(
+      db.routes.filter(r => r.branchEmployeeId && r.branchEmployeeId !== user.id).map(r => r.id)
+    );
+    const fullRouteIds = new Set(
+      db.routes
+        .filter(
+          r =>
+            !r.isDeleted &&
+            r.active !== false &&
+            (!r.branchEmployeeId || r.branchEmployeeId === user.id) &&
+            !myBranchParentIds.has(r.id) &&
+            (r.branchEmployeeId === user.id ||
+              (Array.isArray(user.assignedRouteIds) && user.assignedRouteIds.includes(r.id)) ||
+              (Array.isArray(r.assignedEmployeeIds) && r.assignedEmployeeIds.includes(user.id)) ||
+              r.assignedEmployeeId === user.id)
+        )
+        .map(r => r.id)
+    );
+    const specificShopIds = new Set(user.assignedShopIds || []);
+    return activeShops.filter(s => {
+      // Branch shops must NEVER mix with another staff branch's shops
+      if (otherBranchIds.has(s.routeId)) return false;
+      // If user has a dedicated branch for a parent route, parent route's shops do not leak into the branch unless explicitly assigned
+      if (myBranchParentIds.has(s.routeId) && !specificShopIds.has(s.id)) return false;
+      return (
+        fullRouteIds.has(s.routeId) ||
+        specificShopIds.has(s.id) ||
+        ((!myBranchRoutes.length) && (s.assignedEmployeeId === user.id || (Array.isArray(s.assignedEmployeeIds) && s.assignedEmployeeIds.includes(user.id))))
+      );
+    });
   },
 
   // STAFF MARGIN CALCULATION (Per-product margin × qty, earned after payment collected, strictly per-staff)

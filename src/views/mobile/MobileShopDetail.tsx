@@ -152,6 +152,14 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
     });
   };
 
+  // Cases + Loose Pieces quantity entry for products with piecesPerCase > 1
+  const handleCasesLooseQty = (productId: string, casesStr: string, looseStr: string, piecesPerCase: number) => {
+    const casesNum = Math.max(0, parseInt(casesStr, 10) || 0);
+    const looseNum = Math.max(0, parseInt(looseStr, 10) || 0);
+    const total = casesNum * piecesPerCase + looseNum;
+    handleDirectQty(productId, String(total));
+  };
+
   // Filter products
   const filteredProducts = allProducts.filter((p) => {
     const matchesCat = selectedCategory === 'all' || p.categoryId === selectedCategory;
@@ -761,6 +769,11 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
                               ✓ Stock: {prod.stock}
                             </span>
                           )}
+                          {prod.piecesPerCase && prod.piecesPerCase > 1 && (
+                            <span style={{ fontSize: '9.5px', fontWeight: 600, color: '#1D4ED8', background: '#EFF6FF', padding: '1px 4px', borderRadius: '4px' }}>
+                              {prod.piecesPerCase} pcs/case
+                            </span>
+                          )}
                           {prod.expiryDate && (
                             <span style={{ fontSize: '9.5px', color: 'var(--text-secondary)', background: '#F1F5F9', padding: '1px 4px', borderRadius: '4px' }}>
                               Exp: {prod.expiryDate}
@@ -769,53 +782,104 @@ export const MobileShopDetail: React.FC<MobileShopDetailProps> = ({
                         </div>
                       </div>
 
-                      {/* 1-Tap Stepper & Direct Typing Input */}
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '3px' }}>
-                        <div className="quantity-stepper" style={{ justifyContent: 'space-between', width: '100%' }}>
-                          <button
-                            className="step-btn"
-                            onClick={() => updateQty(prod.id, -1)}
-                            disabled={qty === 0}
-                            style={{ opacity: qty === 0 ? 0.35 : 1 }}
-                            title="Decrease Quantity"
-                          >
-                            <Minus size={13} />
-                          </button>
-
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            pattern="[0-9]*"
-                            min="0"
-                            max={prod.stock !== undefined ? prod.stock : undefined}
-                            className="step-input"
-                            value={qty === 0 ? '' : qty}
-                            placeholder="0"
-                            onChange={(e) => handleDirectQty(prod.id, e.target.value)}
-                            onClick={(e) => (e.target as HTMLInputElement).select()}
-                            title="Type quantity directly or use +/-"
-                            style={{
-                              width: '40px',
-                              borderColor: prod.stock !== undefined && qty >= availableStock && availableStock > 0 ? '#D97706' : undefined
-                            }}
-                          />
-
-                          <button
-                            className="step-btn"
-                            onClick={() => updateQty(prod.id, 1)}
-                            disabled={prod.stock !== undefined && qty >= availableStock}
-                            style={{ opacity: prod.stock !== undefined && qty >= availableStock ? 0.35 : 1 }}
-                            title={prod.stock !== undefined && qty >= availableStock ? `Max available stock (${availableStock}) reached` : 'Increase Quantity'}
-                          >
-                            <Plus size={13} />
-                          </button>
+                      {/* 1-Tap Stepper or Cases + Loose Pieces Input */}
+                      {prod.piecesPerCase && prod.piecesPerCase > 1 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          {(() => {
+                            const ppc = prod.piecesPerCase!;
+                            const casesVal = Math.floor(qty / ppc);
+                            const looseVal = qty % ppc;
+                            return (
+                              <>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px' }}>
+                                  <div>
+                                    <label style={{ fontSize: '9.5px', fontWeight: 700, color: '#1D4ED8', display: 'block', marginBottom: '1px' }}>
+                                      Cases
+                                    </label>
+                                    <input
+                                      type="number"
+                                      inputMode="numeric"
+                                      min="0"
+                                      value={casesVal === 0 ? '' : casesVal}
+                                      placeholder="0"
+                                      onChange={(e) => handleCasesLooseQty(prod.id, e.target.value, String(looseVal), ppc)}
+                                      onClick={(e) => (e.target as HTMLInputElement).select()}
+                                      style={{ width: '100%', padding: '4px', fontSize: '12px', fontWeight: 700, textAlign: 'center', borderRadius: '4px', border: '1px solid #BFDBFE' }}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label style={{ fontSize: '9.5px', fontWeight: 700, color: '#047857', display: 'block', marginBottom: '1px' }}>
+                                      Loose
+                                    </label>
+                                    <input
+                                      type="number"
+                                      inputMode="numeric"
+                                      min="0"
+                                      value={looseVal === 0 ? '' : looseVal}
+                                      placeholder="0"
+                                      onChange={(e) => handleCasesLooseQty(prod.id, String(casesVal), e.target.value, ppc)}
+                                      onClick={(e) => (e.target as HTMLInputElement).select()}
+                                      style={{ width: '100%', padding: '4px', fontSize: '12px', fontWeight: 700, textAlign: 'center', borderRadius: '4px', border: '1px solid #A7F3D0' }}
+                                    />
+                                  </div>
+                                </div>
+                                {qty > 0 && (
+                                  <div style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--primary)', textAlign: 'center' }}>
+                                    = {qty} pcs total
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
-                        {prod.stock !== undefined && qty >= availableStock && availableStock > 0 && (
-                          <span style={{ fontSize: '9.5px', color: '#B45309', fontWeight: 600, textAlign: 'center' }}>
-                            Max {availableStock} reached
-                          </span>
-                        )}
-                      </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '3px' }}>
+                          <div className="quantity-stepper" style={{ justifyContent: 'space-between', width: '100%' }}>
+                            <button
+                              className="step-btn"
+                              onClick={() => updateQty(prod.id, -1)}
+                              disabled={qty === 0}
+                              style={{ opacity: qty === 0 ? 0.35 : 1 }}
+                              title="Decrease Quantity"
+                            >
+                              <Minus size={13} />
+                            </button>
+
+                            <input
+                              type="number"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              min="0"
+                              max={prod.stock !== undefined ? prod.stock : undefined}
+                              className="step-input"
+                              value={qty === 0 ? '' : qty}
+                              placeholder="0"
+                              onChange={(e) => handleDirectQty(prod.id, e.target.value)}
+                              onClick={(e) => (e.target as HTMLInputElement).select()}
+                              title="Type quantity directly or use +/-"
+                              style={{
+                                width: '40px',
+                                borderColor: prod.stock !== undefined && qty >= availableStock && availableStock > 0 ? '#D97706' : undefined
+                              }}
+                            />
+
+                            <button
+                              className="step-btn"
+                              onClick={() => updateQty(prod.id, 1)}
+                              disabled={prod.stock !== undefined && qty >= availableStock}
+                              style={{ opacity: prod.stock !== undefined && qty >= availableStock ? 0.35 : 1 }}
+                              title={prod.stock !== undefined && qty >= availableStock ? `Max available stock (${availableStock}) reached` : 'Increase Quantity'}
+                            >
+                              <Plus size={13} />
+                            </button>
+                          </div>
+                          {prod.stock !== undefined && qty >= availableStock && availableStock > 0 && (
+                            <span style={{ fontSize: '9.5px', color: '#B45309', fontWeight: 600, textAlign: 'center' }}>
+                              Max {availableStock} reached
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })

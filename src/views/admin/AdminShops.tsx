@@ -46,10 +46,13 @@ export const AdminShops: React.FC<AdminShopsProps> = ({ currentUser }) => {
   const [phone, setPhone] = useState('');
   const [alternatePhone, setAlternatePhone] = useState('');
   const [address, setAddress] = useState('');
+  const [village, setVillage] = useState('');
+  const [mandal, setMandal] = useState('');
+  const [district, setDistrict] = useState('');
   const [locality, setLocality] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('Andhra Pradesh');
-  const [routeId, setRouteId] = useState(db.routes[0]?.id || 'route_a');
+  const [routeId, setRouteId] = useState('');
   const [assignedEmployeeIds, setAssignedEmployeeIds] = useState<string[]>([]);
   const [status, setStatus] = useState<'active' | 'inactive'>('active');
   const [notes, setNotes] = useState('');
@@ -96,11 +99,14 @@ export const AdminShops: React.FC<AdminShopsProps> = ({ currentUser }) => {
     setPhone('+91 ');
     setAlternatePhone('');
     setAddress('');
+    setVillage('');
+    setMandal('');
+    setDistrict('');
     setLocality('');
     setCity('');
     setState('Andhra Pradesh');
-    setRouteId(db.routes[0]?.id || '');
-    setAssignedEmployeeIds(db.employees[0]?.id ? [db.employees[0].id] : []);
+    setRouteId('');
+    setAssignedEmployeeIds([]);
     setStatus('active');
     setNotes('');
     setDescription('');
@@ -118,6 +124,9 @@ export const AdminShops: React.FC<AdminShopsProps> = ({ currentUser }) => {
     setPhone(s.phone);
     setAlternatePhone(s.alternatePhone || '');
     setAddress(s.address);
+    setVillage(s.village || '');
+    setMandal(s.mandal || '');
+    setDistrict(s.district || '');
     setLocality(s.locality || '');
     setCity(s.city);
     setState(s.state);
@@ -149,8 +158,11 @@ export const AdminShops: React.FC<AdminShopsProps> = ({ currentUser }) => {
         phone,
         alternatePhone,
         address,
+        village: village.trim() || undefined,
+        mandal: mandal.trim() || undefined,
+        district: district.trim() || undefined,
         locality,
-        city,
+        city: city.trim() || village.trim(),
         state,
         routeId,
         assignedEmployeeId: primaryAgentId,
@@ -170,8 +182,11 @@ export const AdminShops: React.FC<AdminShopsProps> = ({ currentUser }) => {
         phone,
         alternatePhone,
         address,
+        village: village.trim() || undefined,
+        mandal: mandal.trim() || undefined,
+        district: district.trim() || undefined,
         locality,
-        city,
+        city: city.trim() || village.trim(),
         state,
         routeId,
         assignedEmployeeId: primaryAgentId,
@@ -202,11 +217,15 @@ export const AdminShops: React.FC<AdminShopsProps> = ({ currentUser }) => {
   };
 
   const filteredShops = db.shops.filter((s) => {
+    const q = search.toLowerCase();
     const matchesSearch =
-      s.name.toLowerCase().includes(search.toLowerCase()) ||
-      s.shopCode.toLowerCase().includes(search.toLowerCase()) ||
-      s.ownerName.toLowerCase().includes(search.toLowerCase()) ||
-      s.phone.includes(search);
+      s.name.toLowerCase().includes(q) ||
+      s.shopCode.toLowerCase().includes(q) ||
+      s.ownerName.toLowerCase().includes(q) ||
+      s.phone.includes(search) ||
+      (s.village || '').toLowerCase().includes(q) ||
+      (s.mandal || '').toLowerCase().includes(q) ||
+      (s.district || '').toLowerCase().includes(q);
     const matchesRoute = selectedRoute === 'all' || s.routeId === selectedRoute;
     
     const shopAgents = s.assignedEmployeeIds && s.assignedEmployeeIds.length > 0
@@ -261,9 +280,11 @@ export const AdminShops: React.FC<AdminShopsProps> = ({ currentUser }) => {
           <select value={selectedEmployee} onChange={(e) => setSelectedEmployee(e.target.value)}>
             <option value="all">All Sales Agents</option>
             <option value="unassigned">Unassigned Shops</option>
-            {db.employees.filter(e => e.role === 'sales_employee' || e.role === 'admin').map((emp) => (
-              <option key={emp.id} value={emp.id}>{emp.name}</option>
-            ))}
+            {db.employees
+              .filter(e => !e.isDeleted && e.status !== 'inactive' && e.active !== false && (e.role === 'sales_employee' || e.role === 'admin'))
+              .map((emp) => (
+                <option key={emp.id} value={emp.id}>{emp.name}</option>
+              ))}
           </select>
 
           <select value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value as any)}>
@@ -303,7 +324,7 @@ export const AdminShops: React.FC<AdminShopsProps> = ({ currentUser }) => {
             const shopAgents = shop.assignedEmployeeIds && shop.assignedEmployeeIds.length > 0
               ? shop.assignedEmployeeIds
               : (shop.assignedEmployeeId ? [shop.assignedEmployeeId] : []);
-            const assignedEmps = db.employees.filter((e) => shopAgents.includes(e.id));
+            const assignedEmps = db.employees.filter((e) => shopAgents.includes(e.id) && !e.isDeleted && e.status !== 'inactive' && e.active !== false);
             const isShopDeleted = shop.isDeleted || shop.status === 'inactive' || shop.active === false;
 
             return (
@@ -650,6 +671,39 @@ export const AdminShops: React.FC<AdminShopsProps> = ({ currentUser }) => {
 
           <div className="form-grid-3">
             <div>
+              <label style={{ fontSize: '12.5px', fontWeight: 600 }}>Village Name</label>
+              <input
+                type="text"
+                value={village}
+                onChange={(e) => setVillage(e.target.value)}
+                placeholder="Enter village name"
+                style={{ width: '100%', marginTop: '4px' }}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: '12.5px', fontWeight: 600 }}>Mandal</label>
+              <input
+                type="text"
+                value={mandal}
+                onChange={(e) => setMandal(e.target.value)}
+                placeholder="Enter mandal"
+                style={{ width: '100%', marginTop: '4px' }}
+              />
+            </div>
+            <div>
+              <label style={{ fontSize: '12.5px', fontWeight: 600 }}>District</label>
+              <input
+                type="text"
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                placeholder="Enter district"
+                style={{ width: '100%', marginTop: '4px' }}
+              />
+            </div>
+          </div>
+
+          <div className="form-grid-3">
+            <div>
               <label style={{ fontSize: '12.5px', fontWeight: 600 }}>Locality</label>
               <input
                 type="text"
@@ -683,14 +737,15 @@ export const AdminShops: React.FC<AdminShopsProps> = ({ currentUser }) => {
 
           <div className="form-grid-2">
             <div>
-              <label style={{ fontSize: '12.5px', fontWeight: 600 }}>Assigned Route</label>
+              <label style={{ fontSize: '12.5px', fontWeight: 600 }}>Assigned Route / Branch *</label>
               <select
+                required
                 value={routeId}
                 onChange={(e) => setRouteId(e.target.value)}
                 style={{ width: '100%', marginTop: '4px' }}
               >
-                <option value="">-- No Route (Unassigned) --</option>
-                {db.routes.map((r) => (
+                <option value="">-- Select Route / Branch --</option>
+                {db.routes.filter(r => !r.isDeleted && r.active !== false).map((r) => (
                   <option key={r.id} value={r.id}>{r.name} ({r.code})</option>
                 ))}
               </select>
@@ -722,7 +777,7 @@ export const AdminShops: React.FC<AdminShopsProps> = ({ currentUser }) => {
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '8px', maxHeight: '140px', overflowY: 'auto' }}>
               {db.employees
-                .filter(e => e.role === 'sales_employee' || e.role === 'admin' || e.role === 'supervisor')
+                .filter(e => !e.isDeleted && e.status !== 'inactive' && e.active !== false && (e.role === 'sales_employee' || e.role === 'admin' || e.role === 'supervisor'))
                 .map((emp) => {
                   const isChecked = assignedEmployeeIds.includes(emp.id);
                   return (

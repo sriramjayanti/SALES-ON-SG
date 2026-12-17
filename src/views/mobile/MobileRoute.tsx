@@ -52,18 +52,7 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
 
   // Route Selection: Staff only sees assigned routes; Admin sees all active routes
   const isStaff = currentUser.role !== 'super_admin' && currentUser.role !== 'admin';
-  const hasAssignedShops = isStaff && Array.isArray(currentUser.assignedShopIds) && currentUser.assignedShopIds.length > 0;
-
-  const availableRoutes = db.routes.filter((r) => {
-    if (r.isDeleted || r.active === false) return false;
-    if (!isStaff) return true;
-    return (
-      (Array.isArray(currentUser.assignedRouteIds) && currentUser.assignedRouteIds.includes(r.id)) ||
-      (Array.isArray(r.assignedEmployeeIds) && r.assignedEmployeeIds.includes(currentUser.id)) ||
-      r.assignedEmployeeId === currentUser.id ||
-      (hasAssignedShops && currentUser.assignedShopIds!.some((sid) => db.shops.find((s) => s.id === sid)?.routeId === r.id))
-    );
-  });
+  const availableRoutes = StorageService.getAccessibleRoutesForUser(currentUser, db);
 
   // Daily Route Auto-Rotation: match route according to the day of week (0=Sun, 1=Mon, ..., 6=Sat)
   const selectedDayOfWeek = new Date(selectedDate).getDay();
@@ -124,30 +113,16 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
   // Workload filter for multi-agent routes
   const [workloadFilter, setWorkloadFilter] = useState<'my' | 'all'>('my');
 
-  // Ordered shops in route
+  // Ordered shops in route (strictly scoped to accessible shops for this staff member)
   const orderedShopIds = currentRoute?.orderedShopIds || [];
-  let allOrderedShops: Shop[] = orderedShopIds
-    .map((id) => db.shops.find((s) => s.id === id && !s.isDeleted && s.status !== 'inactive' && s.active !== false))
+  const accessibleRouteShops = currentRoute
+    ? StorageService.getAccessibleShopsForUser(currentUser, db, currentRoute.id)
+    : [];
+  const orderedPortion = orderedShopIds
+    .map((id) => accessibleRouteShops.find((s) => s.id === id))
     .filter(Boolean) as Shop[];
-
-  // If staff has specific custom shops assigned across routes, ONLY those shops are visible!
-  if (hasAssignedShops) {
-    allOrderedShops = allOrderedShops.filter((s) => currentUser.assignedShopIds!.includes(s.id));
-    if (currentRoute) {
-      const extraAssigned = db.shops.filter(
-        (s) =>
-          currentUser.assignedShopIds!.includes(s.id) &&
-          s.routeId === currentRoute.id &&
-          !s.isDeleted &&
-          s.status !== 'inactive' &&
-          s.active !== false &&
-          !allOrderedShops.some((existing) => existing.id === s.id)
-      );
-      if (extraAssigned.length > 0) {
-        allOrderedShops = [...allOrderedShops, ...extraAssigned];
-      }
-    }
-  }
+  const extraPortion = accessibleRouteShops.filter((s) => !orderedShopIds.includes(s.id));
+  const allOrderedShops: Shop[] = [...orderedPortion, ...extraPortion];
 
   const myOrderedShops = allOrderedShops.filter((s) => s.assignedEmployeeId === currentUser.id || currentUser.assignedShopIds?.includes(s.id));
   const hasMultiAgent = allOrderedShops.some((s) => s.assignedEmployeeId);
@@ -160,7 +135,7 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
   const routeEmpIds = currentRoute?.assignedEmployeeIds && currentRoute.assignedEmployeeIds.length > 0
     ? currentRoute.assignedEmployeeIds
     : currentRoute?.assignedEmployeeId ? [currentRoute.assignedEmployeeId] : [];
-  const teamReps = db.employees.filter((e) => routeEmpIds.includes(e.id));
+  const teamReps = db.employees.filter((e) => routeEmpIds.includes(e.id) && !e.isDeleted && e.status !== 'inactive' && e.active !== false);
 
   // Visits for selected date
   const visitsForDate: Visit[] = db.visits.filter((v) => v.dateString === selectedDate);
@@ -243,6 +218,67 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
     alert(`New Route "${created.name}" created and assigned!`);
   };
 
+  // Search within accessible branch shops by shop name or owner name
+  const [routeShopSearch, setRouteShopSearch] = useState('');
+
+  // Add Shop to Assigned Route Modal State
+  const [isAddShopOpen, setIsAddShopOpen] = useState(false);
+  const [newShopName, setNewShopName] = useState('');
+  const [newOwnerName, setNewOwnerName] = useState('');
+  const [newShopPhone, setNewShopPhone] = useState('');
+  const [newShopRouteId, setNewShopRouteId] = useState('');
+  const [newShopAddress, setNewShopAddress] = useState('');
+  const [newShopVillage, setNewShopVillage] = useState('');
+  const [newShopMandal, setNewShopMandal] = useState('');
+  const [newShopDistrict, setNewShopDistrict] = useState('');
+  const [newShopCity, setNewShopCity] = useState('');
+
+  const openAddShopInRoute = () => {
+    if (availableRoutes.length === 0) {
+      alert('No routes are assigned to your account yet. Please contact Admin.');
+      return;
+    }
+    setNewShopName('');
+    setNewOwnerName('');
+    setNewShopPhone('');
+    setNewShopRouteId('');
+    setNewShopAddress('');
+    setNewShopVillage('');
+    setNewShopMandal('');
+    setNewShopDistrict('');
+    setNewShopCity('');
+    setIsAddShopOpen(true);
+  };
+
+  const handleSaveNewShopInRoute = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newShopName.trim() || !newShopRouteId) {
+      return alert('Shop Name and Assigned Route are required.');
+    }
+    const chosenRoute = availableRoutes.find(r => r.id === newShopRouteId);
+    if (!chosenRoute) {
+      return alert('You can only add shops to routes assigned to you.');
+    }
+    StorageService.addShop({
+      shopCode: `SHP-${Date.now().toString().slice(-4)}`,
+      name: newShopName.trim(),
+      ownerName: newOwnerName.trim() || 'Shop Owner',
+      phone: newShopPhone.trim() || '9000000000',
+      address: newShopAddress.trim() || newShopVillage.trim() || chosenRoute.area || 'Main Road',
+      village: newShopVillage.trim() || undefined,
+      mandal: newShopMandal.trim() || undefined,
+      district: newShopDistrict.trim() || undefined,
+      city: newShopCity.trim() || newShopVillage.trim() || chosenRoute.area || 'Local',
+      state: 'Andhra Pradesh',
+      routeId: newShopRouteId,
+      assignedEmployeeId: currentUser.id,
+      assignedEmployeeIds: [currentUser.id],
+      status: 'active',
+      active: true
+    });
+    setIsAddShopOpen(false);
+  };
+
   // Unified Payment Collection Modal State
   const [collectModalShop, setCollectModalShop] = useState<{ shop: Shop; due: number } | null>(null);
   const [collectCashInput, setCollectCashInput] = useState<string>('');
@@ -321,6 +357,27 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {(currentUser.permissions.canAddShop || !isStaff) && (
+            <button
+              onClick={openAddShopInRoute}
+              style={{
+                padding: '6px 10px',
+                fontSize: '11.5px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                background: 'var(--primary-light)',
+                color: 'var(--primary)',
+                border: '1px solid rgba(23, 63, 53, 0.2)',
+                borderRadius: 'var(--radius-sm)',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+              title="Add New Shop to Assigned Route"
+            >
+              <Plus size={14} /> Add Shop
+            </button>
+          )}
           <button
             onClick={() => setIsCreateRouteOpen(true)}
             className="btn-primary"
@@ -615,16 +672,48 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
 
         {/* Ordered Shop Step Sequence */}
         <div>
-          <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '10px', textTransform: 'uppercase' }}>
-            Scheduled Shop Sequence
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+            <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase' }}>
+              Scheduled Shop Sequence
+            </div>
           </div>
 
-          {orderedShops.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--text-secondary)' }}>
-              No shops currently mapped to this route. Add shops from Admin Portal.
-            </div>
-          ) : (
-            orderedShops.map((shop, index) => {
+          {/* Search accessible branch shops by shop name or owner name */}
+          <div style={{ marginBottom: '12px' }}>
+            <input
+              type="text"
+              placeholder="Search by shop name, owner name, village..."
+              value={routeShopSearch}
+              onChange={(e) => setRouteShopSearch(e.target.value)}
+              style={{ width: '100%', height: '38px', fontSize: '13px' }}
+            />
+          </div>
+
+          {(() => {
+            const q = routeShopSearch.trim().toLowerCase();
+            const visibleRouteShops = q
+              ? orderedShops.filter(
+                  (s) =>
+                    s.name.toLowerCase().includes(q) ||
+                    s.ownerName.toLowerCase().includes(q) ||
+                    s.shopCode.toLowerCase().includes(q) ||
+                    (s.village || '').toLowerCase().includes(q) ||
+                    (s.mandal || '').toLowerCase().includes(q) ||
+                    (s.district || '').toLowerCase().includes(q)
+                )
+              : orderedShops;
+
+            if (visibleRouteShops.length === 0) {
+              return (
+                <div style={{ textAlign: 'center', padding: '32px 16px', color: 'var(--text-secondary)' }}>
+                  {orderedShops.length === 0
+                    ? 'No shops in this route branch yet. Tap "+ Add Shop" above to add shops.'
+                    : 'No matching shops found in your assigned route.'}
+                </div>
+              );
+            }
+
+            return visibleRouteShops.map((shop, index) => {
               const stepNumber = index + 1;
               const visit = visitsForDate.find((v) => v.shopId === shop.id);
               const isCompleted = visit?.status === 'completed' || visit?.status === 'order_placed';
@@ -852,8 +941,8 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
                   </div>
                 </div>
               );
-            })
-          )}
+            });
+          })()}
         </div>
       </div>
 
@@ -1144,6 +1233,159 @@ export const MobileRoute: React.FC<MobileRouteProps> = ({
           </form>
         </Modal>
       )}
+
+      {/* Add New Shop Modal (Assigned Routes Only) */}
+      <Modal
+        isOpen={isAddShopOpen}
+        onClose={() => setIsAddShopOpen(false)}
+        title="Add New Shop to Route"
+      >
+        <form onSubmit={handleSaveNewShopInRoute} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div>
+            <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+              Assigned Route *
+            </label>
+            <select
+              required
+              value={newShopRouteId}
+              onChange={(e) => setNewShopRouteId(e.target.value)}
+              style={{ width: '100%' }}
+            >
+              <option value="">-- Select Route / Branch --</option>
+              {availableRoutes.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} ({r.code})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+              Shop Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={newShopName}
+              onChange={(e) => setNewShopName(e.target.value)}
+              placeholder="e.g. Sri Sai Super Market"
+              style={{ width: '100%' }}
+            />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Owner Name
+              </label>
+              <input
+                type="text"
+                value={newOwnerName}
+                onChange={(e) => setNewOwnerName(e.target.value)}
+                placeholder="Owner name"
+                style={{ width: '100%' }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Phone Number
+              </label>
+              <input
+                type="tel"
+                value={newShopPhone}
+                onChange={(e) => setNewShopPhone(e.target.value)}
+                placeholder="10-digit phone"
+                style={{ width: '100%' }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+            <div>
+              <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Village Name
+              </label>
+              <input
+                type="text"
+                value={newShopVillage}
+                onChange={(e) => setNewShopVillage(e.target.value)}
+                placeholder="Village"
+                style={{ width: '100%' }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Mandal
+              </label>
+              <input
+                type="text"
+                value={newShopMandal}
+                onChange={(e) => setNewShopMandal(e.target.value)}
+                placeholder="Mandal"
+                style={{ width: '100%' }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                District
+              </label>
+              <input
+                type="text"
+                value={newShopDistrict}
+                onChange={(e) => setNewShopDistrict(e.target.value)}
+                placeholder="District"
+                style={{ width: '100%' }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Address / Landmark
+              </label>
+              <input
+                type="text"
+                value={newShopAddress}
+                onChange={(e) => setNewShopAddress(e.target.value)}
+                placeholder="Street / Landmark"
+                style={{ width: '100%' }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                City / Town
+              </label>
+              <input
+                type="text"
+                value={newShopCity}
+                onChange={(e) => setNewShopCity(e.target.value)}
+                placeholder="City"
+                style={{ width: '100%' }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setIsAddShopOpen(false)}
+              style={{ flex: 1 }}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary" style={{ flex: 2, justifyContent: 'center' }}>
+              <Plus size={15} /> Save & Add Shop
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

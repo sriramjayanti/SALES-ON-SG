@@ -44,6 +44,7 @@ export function App() {
 
   const [mobileTab, setMobileTab] = useState<MobileTab>('home');
   const [adminTab, setAdminTab] = useState<AdminTab>('dashboard');
+  const [reportStaffId, setReportStaffId] = useState<string>('');
   const [isAdminSidebarOpen, setIsAdminSidebarOpen] = useState(false);
 
   // Mobile Drill-down states
@@ -347,7 +348,14 @@ export function App() {
       case 'calendar':
         return <AdminRoutesCalendar />;
       case 'employees':
-        return <AdminEmployees />;
+        return (
+          <AdminEmployees
+            onViewStaffReport={(empId) => {
+              setReportStaffId(empId);
+              setAdminTab('reports');
+            }}
+          />
+        );
       case 'orders':
         return (
           <AdminOrders
@@ -357,7 +365,7 @@ export function App() {
           />
         );
       case 'reports':
-        return <AdminReports />;
+        return <AdminReports initialStaffId={reportStaffId} />;
       case 'audit':
         return <AdminAuditLogs />;
       case 'settings':
@@ -386,7 +394,7 @@ export function App() {
               isOpen={isDrawerOpen}
               onClose={() => setIsDrawerOpen(false)}
               currentUser={currentUser}
-              allUsers={db.employees}
+              allUsers={db.employees.filter(e => !e.isDeleted && e.status !== 'inactive' && e.active !== false)}
               onSelectTab={(tab) => setMobileTab(tab)}
               onOpenProducts={() => {
                 if (isAdmin) {

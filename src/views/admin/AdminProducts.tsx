@@ -101,6 +101,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
   const [mrp, setMrp] = useState<string>('');
   const [netAmount, setNetAmount] = useState<string>(''); // Net Cost / Purchase Price (Admin Only)
   const [staffMargin, setStaffMargin] = useState<string>(''); // Per-unit Staff Margin (₹)
+  const [piecesPerCase, setPiecesPerCase] = useState<string>(''); // Pieces per case for case+loose sales
   const [taxRate, setTaxRate] = useState(0);
   const [imageUrl, setImageUrl] = useState('');
   const [active, setActive] = useState(true);
@@ -159,6 +160,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
     setMrp('');
     setNetAmount('');
     setStaffMargin('');
+    setPiecesPerCase('');
     setTaxRate(0);
     setImageUrl('');
     setShowUrlInput(false);
@@ -186,6 +188,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
     setMrp(p.mrp !== undefined ? String(p.mrp) : '');
     setNetAmount(p.netAmount !== undefined ? String(p.netAmount) : '');
     setStaffMargin(p.staffMargin !== undefined ? String(p.staffMargin) : '');
+    setPiecesPerCase(p.piecesPerCase !== undefined && p.piecesPerCase > 1 ? String(p.piecesPerCase) : '');
     setTaxRate(p.taxRate);
     setImageUrl(p.imageUrl || '');
     setShowUrlInput(Boolean(p.imageUrl && !p.imageUrl.startsWith('data:')));
@@ -207,6 +210,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
     const finalUnit = selectedUnitType === 'custom' ? (customUnit.trim() || 'Unit') : selectedUnitType;
     const parsedNet = netAmount.trim() !== '' && !isNaN(Number(netAmount)) ? Number(netAmount) : undefined;
     const parsedStaffMargin = staffMargin.trim() !== '' && !isNaN(Number(staffMargin)) && Number(staffMargin) >= 0 ? Number(staffMargin) : undefined;
+    const parsedPiecesPerCase = piecesPerCase.trim() !== '' && !isNaN(Number(piecesPerCase)) && Number(piecesPerCase) > 0 ? Math.floor(Number(piecesPerCase)) : undefined;
     const parsedSell = Number(sellPrice);
     const parsedMrp = mrp.trim() !== '' && !isNaN(Number(mrp)) ? Number(mrp) : parsedSell;
 
@@ -223,6 +227,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
         mrp: parsedMrp,
         netAmount: parsedNet,
         staffMargin: parsedStaffMargin,
+        piecesPerCase: parsedPiecesPerCase,
         taxRate: Number(taxRate),
         imageUrl,
         active
@@ -240,6 +245,7 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
         mrp: parsedMrp,
         netAmount: parsedNet,
         staffMargin: parsedStaffMargin,
+        piecesPerCase: parsedPiecesPerCase,
         taxRate: Number(taxRate),
         imageUrl,
         active
@@ -1003,6 +1009,24 @@ export const AdminProducts: React.FC<AdminProductsProps> = ({ currentUser }) => 
                     Required: Please type the available number of quantities.
                   </div>
                 )}
+              </div>
+
+              <div>
+                <label style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                  Pieces per Case (Optional)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={piecesPerCase}
+                  onChange={(e) => setPiecesPerCase(e.target.value)}
+                  placeholder="e.g. 24 (for Case + Loose sales)"
+                  style={{ width: '100%', marginTop: '4px', fontWeight: 600 }}
+                />
+                <div style={{ fontSize: '10.5px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                  Staff can sell by Cases & Loose Pieces; reports show both.
+                </div>
               </div>
 
               <div>

@@ -18,7 +18,11 @@ import {
 } from 'lucide-react';
 import { StorageService } from '../../services/storage';
 
-export const AdminReports: React.FC = () => {
+interface AdminReportsProps {
+  initialStaffId?: string;
+}
+
+export const AdminReports: React.FC<AdminReportsProps> = ({ initialStaffId = '' }) => {
   const db = StorageService.getDb();
   const [, setTick] = useState(0);
 
@@ -32,10 +36,19 @@ export const AdminReports: React.FC = () => {
   const [period, setPeriod] = useState('month');
   const [shopSearch, setShopSearch] = useState('');
   const [shopRouteFilter, setShopRouteFilter] = useState('all');
+  const [selectedStaffId, setSelectedStaffId] = useState(initialStaffId);
 
-  const completedOrders = db.orders.filter((o) => o.status === 'completed' && !o.isDeleted);
+  useEffect(() => {
+    if (initialStaffId) {
+      setSelectedStaffId(initialStaffId);
+    }
+  }, [initialStaffId]);
+
+  const completedOrders = db.orders.filter(
+    (o) => o.status === 'completed' && !o.isDeleted && (!selectedStaffId || o.employeeId === selectedStaffId)
+  );
   const totalSales = completedOrders.reduce((sum, o) => sum + o.grandTotal, 0);
-  const totalOrders = db.orders.filter((o) => !o.isDeleted).length;
+  const totalOrders = db.orders.filter((o) => !o.isDeleted && (!selectedStaffId || o.employeeId === selectedStaffId)).length;
 
   const totalPaid = completedOrders.reduce((sum, o) => sum + (o.amountPaid || 0), 0);
   const totalCashPaid = completedOrders.reduce((sum, o) => sum + (o.cashAmount || (o.paymentMethod === 'cash' ? o.amountPaid : 0) || 0), 0);
@@ -91,9 +104,15 @@ export const AdminReports: React.FC = () => {
     a.click();
   };
 
-  // Filtered shops list for Shop Dues & Financial Ledger
+  // Filtered shops list for Shop Dues & Financial Ledger (respects staff filter if active)
+  const selectedStaffObj = selectedStaffId ? db.employees.find((e) => e.id === selectedStaffId) : undefined;
+  const staffAccessibleShopIds = selectedStaffObj
+    ? new Set(StorageService.getAccessibleShopsForUser(selectedStaffObj, db).map((s) => s.id))
+    : null;
+
   const filteredLedgerShops = db.shops
     .filter((s) => !s.isDeleted && s.status !== 'inactive' && s.active !== false)
+    .filter((s) => !staffAccessibleShopIds || staffAccessibleShopIds.has(s.id))
     .filter((s) => {
       const matchesRoute = shopRouteFilter === 'all' || s.routeId === shopRouteFilter;
       const matchesSearch =
@@ -116,7 +135,22 @@ export const AdminReports: React.FC = () => {
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <select
+            value={selectedStaffId}
+            onChange={(e) => setSelectedStaffId(e.target.value)}
+            style={{ minWidth: '210px', fontWeight: 600 }}
+          >
+            <option value="">All Staff Members</option>
+            {db.employees
+              .filter((e) => !e.isDeleted && e.status !== 'inactive' && e.active !== false && e.role !== 'super_admin' && e.role !== 'admin')
+              .map((emp) => (
+                <option key={emp.id} value={emp.id}>
+                  Staff: {emp.name} ({emp.employeeCode})
+                </option>
+              ))}
+          </select>
+
           <select value={period} onChange={(e) => setPeriod(e.target.value)}>
             <option value="today">Today</option>
             <option value="week">This Week</option>
@@ -379,15 +413,15 @@ export const AdminReports: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            {db.orders.filter(o => !o.isDeleted).length === 0 ? (
+            {db.orders.filter(o => !o.isDeleted && (!selectedStaffId || o.employeeId === selectedStaffId)).length === 0 ? (
               <tr>
                 <td colSpan={9} style={{ textAlign: 'center', padding: '24px', color: 'var(--text-secondary)' }}>
-                  No orders recorded yet.
+                  No orders recorded{selectedStaffId ? ' for selected staff' : ' yet'}.
                 </td>
               </tr>
             ) : (
               [...db.orders]
-                .filter(o => !o.isDeleted)
+                .filter(o => !o.isDeleted && (!selectedStaffId || o.employeeId === selectedStaffId))
                 .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
                 .slice(0, 50)
                 .map((order) => {
@@ -545,7 +579,7 @@ export const AdminReports: React.FC = () => {
             </thead>
             <tbody>
               {db.employees
-                .filter((e) => e.role === 'sales_employee' || e.role === 'supervisor')
+                .filter((e) => !e.isDeleted && e.status !== 'inactive' && e.active !== false && (e.role === 'sales_employee' || e.role === 'supervisor'))
                 .map((emp) => {
                   const empOrders = db.orders.filter((o) => o.employeeId === emp.id && !o.isDeleted);
                   const empTotal = empOrders.reduce((sum, o) => sum + o.grandTotal, 0);
@@ -647,6 +681,155 @@ export const AdminReports: React.FC = () => {
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* INDIVIDUAL STAFF REPORT (Sales, Products with Cases+Loose, Routes/Branches & Margin) */}
+      <div className="table-card" style={{ marginTop: '24px' }}>
+        <div className="table-header-toolbar" style={{ flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '16px', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Users size={18} color="var(--primary)" /> Individual Staff Sales, Products & Route Report
+            </h3>
+            <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '2px' }}>
+              Select a staff member to inspect their branch routes, shops, cases + loose pieces sold, and margin earned
+            </div>
+          </div>
+
+          <select
+            value={selectedStaffId}
+            onChange={(e) => setSelectedStaffId(e.target.value)}
+            style={{ minWidth: '240px', fontWeight: 600 }}
+          >
+            <option value="">-- Select Staff Member --</option>
+            {db.employees
+              .filter((e) => !e.isDeleted && e.status !== 'inactive' && e.active !== false && e.role !== 'super_admin' && e.role !== 'admin')
+              .map((emp) => (
+                <option key={emp.id} value={emp.id}>
+                  {emp.name} ({emp.employeeCode} • {emp.phone})
+                </option>
+              ))}
+          </select>
+        </div>
+
+        {!selectedStaffId ? (
+          <div style={{ padding: '28px', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px' }}>
+            Please select a staff member from the dropdown above to view their complete individual report.
+          </div>
+        ) : (() => {
+          const staff = db.employees.find((e) => e.id === selectedStaffId);
+          if (!staff) return null;
+
+          const staffOrders = completedOrders.filter((o) => o.employeeId === staff.id);
+          const staffTotalSales = staffOrders.reduce((s, o) => s + o.grandTotal, 0);
+          const staffPaid = staffOrders.reduce((s, o) => s + (o.amountPaid || 0), 0);
+          const staffDue = Math.max(0, staffTotalSales - staffPaid);
+          const staffMarginSummary = StorageService.calculateStaffProfitSummary(staff.id, db.orders, db.products);
+          const staffRoutes = StorageService.getAccessibleRoutesForUser(staff, db);
+          const staffShops = StorageService.getAccessibleShopsForUser(staff, db);
+
+          // Aggregate products sold by this staff member (with Cases + Loose Pieces)
+          const prodAgg: {
+            [pid: string]: { name: string; sku: string; qty: number; piecesPerCase?: number; amount: number };
+          } = {};
+          staffOrders.forEach((o) => {
+            o.items.forEach((it) => {
+              const liveProd = db.products.find((p) => p.id === it.productId);
+              const ppc = it.piecesPerCase || liveProd?.piecesPerCase;
+              if (!prodAgg[it.productId]) {
+                prodAgg[it.productId] = {
+                  name: it.productName,
+                  sku: it.sku,
+                  qty: 0,
+                  piecesPerCase: ppc,
+                  amount: 0
+                };
+              }
+              prodAgg[it.productId].qty += it.qty;
+              prodAgg[it.productId].amount += it.lineTotal;
+            });
+          });
+          const staffProductRows = Object.values(prodAgg).sort((a, b) => b.qty - a.qty);
+
+          return (
+            <div style={{ padding: '16px' }}>
+              {/* Staff Summary KPIs */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px', marginBottom: '16px' }}>
+                <div style={{ background: '#F8FAFC', border: '1px solid var(--border)', borderRadius: '8px', padding: '10px 14px' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)' }}>TOTAL SALES ({staffOrders.length} ORDERS)</div>
+                  <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-primary)', marginTop: '2px' }}>₹{staffTotalSales.toLocaleString()}</div>
+                </div>
+                <div style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '8px', padding: '10px 14px' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#065F46' }}>AMOUNT COLLECTED</div>
+                  <div style={{ fontSize: '18px', fontWeight: 800, color: '#047857', marginTop: '2px' }}>₹{staffPaid.toLocaleString()}</div>
+                </div>
+                <div style={{ background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '8px', padding: '10px 14px' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#991B1B' }}>PENDING DUES</div>
+                  <div style={{ fontSize: '18px', fontWeight: 800, color: '#DC2626', marginTop: '2px' }}>₹{staffDue.toLocaleString()}</div>
+                </div>
+                <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', borderRadius: '8px', padding: '10px 14px' }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#1E40AF' }}>STAFF MARGIN EARNED</div>
+                  <div style={{ fontSize: '18px', fontWeight: 800, color: '#1D4ED8', marginTop: '2px' }}>₹{staffMarginSummary.staffShare.toLocaleString()}</div>
+                </div>
+              </div>
+
+              {/* Assigned Branches / Routes & Shops */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '16px', fontSize: '12.5px' }}>
+                <strong style={{ color: 'var(--text-secondary)' }}>Branches / Routes ({staffRoutes.length}):</strong>
+                {staffRoutes.length === 0 ? (
+                  <span style={{ color: 'var(--text-muted)' }}>None assigned</span>
+                ) : (
+                  staffRoutes.map((r) => (
+                    <span key={r.id} style={{ background: 'var(--primary-light)', color: 'var(--primary)', padding: '3px 9px', borderRadius: '6px', fontWeight: 600 }}>
+                      {r.name}
+                    </span>
+                  ))
+                )}
+                <span style={{ marginLeft: '8px', color: 'var(--text-secondary)' }}>
+                  • <strong>Accessible Shops:</strong> {staffShops.length}
+                </span>
+              </div>
+
+              {/* Products Sold Breakdown (Cases + Loose Pieces) */}
+              <h4 style={{ fontSize: '13.5px', fontWeight: 700, marginBottom: '8px', color: 'var(--text-primary)' }}>
+                Products Sold by {staff.name} (Cases & Loose Pieces)
+              </h4>
+              <table className="data-table" style={{ marginBottom: '16px' }}>
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>SKU</th>
+                    <th>Cases & Loose Pieces Sold</th>
+                    <th>Total Units</th>
+                    <th>Total Sales</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {staffProductRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} style={{ textAlign: 'center', padding: '18px', color: 'var(--text-secondary)' }}>
+                        No product sales recorded for {staff.name} yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    staffProductRows.map((row) => (
+                      <tr key={row.sku + row.name}>
+                        <td style={{ fontWeight: 600 }}>{row.name}</td>
+                        <td style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{row.sku}</td>
+                        <td>
+                          <span style={{ background: '#EFF6FF', color: '#1D4ED8', padding: '3px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 700 }}>
+                            {StorageService.formatCasesAndPieces(row.qty, row.piecesPerCase)}
+                          </span>
+                        </td>
+                        <td style={{ fontWeight: 600 }}>{row.qty}</td>
+                        <td style={{ fontWeight: 700, color: 'var(--primary)' }}>₹{row.amount.toLocaleString()}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

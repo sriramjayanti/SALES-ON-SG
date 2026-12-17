@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Store, Plus, Search, MapPin, Phone, ChevronRight, ArrowLeft, Clock, CreditCard, CheckCircle2 } from 'lucide-react';
 import { StorageService } from '../../services/storage';
 import { Employee, Shop } from '../../types';
+import { Modal } from '../../components/Modal';
 
 interface MobileShopsListProps {
   currentUser: Employee;
@@ -28,40 +29,77 @@ export const MobileShopsList: React.FC<MobileShopsListProps> = ({
   const [search, setSearch] = useState('');
   const [selectedRoute, setSelectedRoute] = useState('all');
 
-  const isStaff = currentUser.role !== 'super_admin' && currentUser.role !== 'admin';
-  const hasAssignedShops = isStaff && Array.isArray(currentUser.assignedShopIds) && currentUser.assignedShopIds.length > 0;
+  // Add Shop Modal State (available to staff for their assigned routes, and admin)
+  const [isAddShopOpen, setIsAddShopOpen] = useState(false);
+  const [newShopName, setNewShopName] = useState('');
+  const [newOwnerName, setNewOwnerName] = useState('');
+  const [newShopPhone, setNewShopPhone] = useState('');
+  const [newShopRouteId, setNewShopRouteId] = useState('');
+  const [newShopAddress, setNewShopAddress] = useState('');
+  const [newShopVillage, setNewShopVillage] = useState('');
+  const [newShopMandal, setNewShopMandal] = useState('');
+  const [newShopDistrict, setNewShopDistrict] = useState('');
+  const [newShopCity, setNewShopCity] = useState('');
 
-  const availableRoutes = db.routes.filter((r) => {
-    if (r.isDeleted || r.active === false) return false;
-    if (!isStaff) return true;
-    return (
-      (Array.isArray(currentUser.assignedRouteIds) && currentUser.assignedRouteIds.includes(r.id)) ||
-      (Array.isArray(r.assignedEmployeeIds) && r.assignedEmployeeIds.includes(currentUser.id)) ||
-      r.assignedEmployeeId === currentUser.id ||
-      (hasAssignedShops && currentUser.assignedShopIds!.some((sid) => db.shops.find((s) => s.id === sid)?.routeId === r.id))
-    );
-  });
-  const availableRouteIds = availableRoutes.map((r) => r.id);
+  const availableRoutes = StorageService.getAccessibleRoutesForUser(currentUser, db);
+  const accessibleShops = StorageService.getAccessibleShopsForUser(currentUser, db);
 
-  const filteredShops = db.shops.filter((s) => {
-    if (s.isDeleted || s.status === 'inactive' || s.active === false) return false;
-    if (isStaff) {
-      // If staff has specific assigned shops, strictly show ONLY those shops!
-      if (hasAssignedShops) {
-        if (!currentUser.assignedShopIds!.includes(s.id)) return false;
-      } else {
-        const isRouteAssigned = availableRouteIds.includes(s.routeId);
-        const isDirectEmp = s.assignedEmployeeId === currentUser.id;
-        if (!isRouteAssigned && !isDirectEmp) {
-          return false;
-        }
-      }
+  const openAddShopModal = () => {
+    if (availableRoutes.length === 0) {
+      alert('No routes are assigned to your account yet. Please contact Admin to assign a route.');
+      return;
     }
+    setNewShopName('');
+    setNewOwnerName('');
+    setNewShopPhone('');
+    setNewShopRouteId('');
+    setNewShopAddress('');
+    setNewShopVillage('');
+    setNewShopMandal('');
+    setNewShopDistrict('');
+    setNewShopCity('');
+    setIsAddShopOpen(true);
+  };
+
+  const handleSaveNewShop = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newShopName.trim() || !newShopRouteId) {
+      return alert('Shop Name and Assigned Route are required.');
+    }
+    const chosenRoute = availableRoutes.find(r => r.id === newShopRouteId);
+    if (!chosenRoute) {
+      return alert('You can only add shops to routes assigned to you.');
+    }
+    StorageService.addShop({
+      shopCode: `SHP-${Date.now().toString().slice(-4)}`,
+      name: newShopName.trim(),
+      ownerName: newOwnerName.trim() || 'Shop Owner',
+      phone: newShopPhone.trim() || '9000000000',
+      address: newShopAddress.trim() || newShopVillage.trim() || chosenRoute.area || 'Main Road',
+      village: newShopVillage.trim() || undefined,
+      mandal: newShopMandal.trim() || undefined,
+      district: newShopDistrict.trim() || undefined,
+      city: newShopCity.trim() || newShopVillage.trim() || chosenRoute.area || 'Local',
+      state: 'Andhra Pradesh',
+      routeId: newShopRouteId,
+      assignedEmployeeId: currentUser.id,
+      assignedEmployeeIds: [currentUser.id],
+      status: 'active',
+      active: true
+    });
+    setIsAddShopOpen(false);
+  };
+
+  const filteredShops = accessibleShops.filter((s) => {
     const matchesRoute = selectedRoute === 'all' || s.routeId === selectedRoute;
+    const q = search.toLowerCase();
     const matchesSearch =
-      s.name.toLowerCase().includes(search.toLowerCase()) ||
-      s.shopCode.toLowerCase().includes(search.toLowerCase()) ||
-      s.ownerName.toLowerCase().includes(search.toLowerCase());
+      s.name.toLowerCase().includes(q) ||
+      s.shopCode.toLowerCase().includes(q) ||
+      s.ownerName.toLowerCase().includes(q) ||
+      (s.village || '').toLowerCase().includes(q) ||
+      (s.mandal || '').toLowerCase().includes(q) ||
+      (s.district || '').toLowerCase().includes(q);
     return matchesRoute && matchesSearch;
   });
 
@@ -83,9 +121,9 @@ export const MobileShopsList: React.FC<MobileShopsListProps> = ({
           </h3>
         </div>
 
-        {currentUser.permissions.canAddShop && (
+        {(currentUser.permissions.canAddShop || currentUser.role === 'super_admin' || currentUser.role === 'admin') && (
           <button
-            onClick={onAddNewShop}
+            onClick={openAddShopModal}
             className="btn-primary"
             style={{ padding: '6px 12px', fontSize: '12px' }}
           >
@@ -270,6 +308,159 @@ export const MobileShopsList: React.FC<MobileShopsListProps> = ({
           })}
         </div>
       </div>
+
+      {/* Add New Shop Modal (Assigned Routes Only) */}
+      <Modal
+        isOpen={isAddShopOpen}
+        onClose={() => setIsAddShopOpen(false)}
+        title="Add New Shop to Route"
+      >
+        <form onSubmit={handleSaveNewShop} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div>
+            <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+              Assigned Route *
+            </label>
+            <select
+              required
+              value={newShopRouteId}
+              onChange={(e) => setNewShopRouteId(e.target.value)}
+              style={{ width: '100%' }}
+            >
+              <option value="">-- Select Route / Branch --</option>
+              {availableRoutes.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} ({r.code})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label style={{ fontSize: '12px', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+              Shop Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={newShopName}
+              onChange={(e) => setNewShopName(e.target.value)}
+              placeholder="e.g. Sri Sai Super Market"
+              style={{ width: '100%' }}
+            />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Owner Name
+              </label>
+              <input
+                type="text"
+                value={newOwnerName}
+                onChange={(e) => setNewOwnerName(e.target.value)}
+                placeholder="Owner name"
+                style={{ width: '100%' }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Phone Number
+              </label>
+              <input
+                type="tel"
+                value={newShopPhone}
+                onChange={(e) => setNewShopPhone(e.target.value)}
+                placeholder="10-digit phone"
+                style={{ width: '100%' }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px' }}>
+            <div>
+              <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Village Name
+              </label>
+              <input
+                type="text"
+                value={newShopVillage}
+                onChange={(e) => setNewShopVillage(e.target.value)}
+                placeholder="Village"
+                style={{ width: '100%' }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Mandal
+              </label>
+              <input
+                type="text"
+                value={newShopMandal}
+                onChange={(e) => setNewShopMandal(e.target.value)}
+                placeholder="Mandal"
+                style={{ width: '100%' }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '11.5px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                District
+              </label>
+              <input
+                type="text"
+                value={newShopDistrict}
+                onChange={(e) => setNewShopDistrict(e.target.value)}
+                placeholder="District"
+                style={{ width: '100%' }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                Address / Landmark
+              </label>
+              <input
+                type="text"
+                value={newShopAddress}
+                onChange={(e) => setNewShopAddress(e.target.value)}
+                placeholder="Street / Landmark"
+                style={{ width: '100%' }}
+              />
+            </div>
+
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
+                City / Town
+              </label>
+              <input
+                type="text"
+                value={newShopCity}
+                onChange={(e) => setNewShopCity(e.target.value)}
+                placeholder="City"
+                style={{ width: '100%' }}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setIsAddShopOpen(false)}
+              style={{ flex: 1 }}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary" style={{ flex: 2, justifyContent: 'center' }}>
+              <Plus size={15} /> Save & Add Shop
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };
